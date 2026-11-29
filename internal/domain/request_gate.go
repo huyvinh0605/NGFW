@@ -70,6 +70,7 @@ type ProxyConnectionOpen struct {
 }
 
 type ProxyConnectionDecision struct {
+	InboundTLSBinding
 	DecisionID       string        `json:"decision_id"`
 	ConfigGeneration uint64        `json:"config_generation"`
 	SessionID        string        `json:"session_id,omitempty"`
@@ -211,6 +212,8 @@ type RequestGateEvidence struct {
 	EventID         string                  `json:"event_id"`
 	Sequence        uint64                  `json:"sequence"`
 	ObservedAt      time.Time               `json:"observed_at"`
+	ExpiresAt       time.Time               `json:"expires_at"`
+	Connection      *RequestGateConnection  `json:"connection,omitempty"`
 	Context         RequestContext          `json:"context"`
 	PathTruncated   bool                    `json:"path_truncated"`
 	Inspection      RequestInspectionResult `json:"inspection"`
@@ -220,9 +223,25 @@ type RequestGateEvidence struct {
 	Forward         *RequestForwardResult   `json:"forward,omitempty"`
 }
 
+// RequestGateConnection snapshots the connection authorized by the engine.
+// Worker PCAP tuples are synthetic and must never be used as client identity.
+// Keeping this small snapshot makes an alert readable after M2 retires a flow.
+type RequestGateConnection struct {
+	SourceIP        string        `json:"source_ip"`
+	SourcePort      int           `json:"source_port"`
+	DestinationIP   string        `json:"destination_ip"`
+	DestinationPort int           `json:"destination_port"`
+	Protocol        string        `json:"protocol"`
+	TLSAction       TLSGateAction `json:"tls_action"`
+}
+
 func (e RequestGateEvidence) Clone() RequestGateEvidence {
 	e.Context = e.Context.Clone()
 	e.Inspection = e.Inspection.Clone()
+	if e.Connection != nil {
+		value := *e.Connection
+		e.Connection = &value
+	}
 	if e.Forward != nil {
 		value := *e.Forward
 		e.Forward = &value

@@ -4,6 +4,15 @@ type APIEnvelope<T> = {
   error?: { code?: string; message?: string; details?: string[] };
 };
 
+export async function terminateRuntimeSession(id: string, token: string): Promise<void> {
+  const result = await api<{ session_id?: string; terminated?: boolean; conntrack_deleted?: boolean }>(
+    `/api/v1/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }, token,
+  );
+  if (result.session_id !== id || result.terminated !== true || result.conntrack_deleted !== true) {
+    throw new Error("NGFW chưa xác nhận kết thúc state conntrack của session.");
+  }
+}
+
 export class APIError extends Error {
   status: number;
   code: string;
@@ -21,6 +30,27 @@ export class APIError extends Error {
 const TOKEN_KEY = "ngfw.console.token";
 export const DEFAULT_READ_TIMEOUT_MS = 8_000;
 export const DEFAULT_WRITE_TIMEOUT_MS = 95_000;
+export const NETWORK_CONFIG_TIMEOUT_MS = 205_000;
+
+type MutationCapability = { schema?: number; config_mutation_timeout_ms?: number };
+let mutationCapabilityCache: { token: string; until: number; timeout: number } | undefined;
+
+async function configMutationTimeout(token: string, signal?: AbortSignal | null): Promise<number> {
+  if (signal?.aborted) throw new APIError(0, "ABORTED", "Request was cancelled");
+  if (mutationCapabilityCache?.token === token && Date.now() < mutationCapabilityCache.until) return mutationCapabilityCache.timeout;
+  let timeout = DEFAULT_WRITE_TIMEOUT_MS;
+  try {
+    const value = await api<MutationCapability>("/api/v1/network-services/capabilities", { signal }, token, 2_000);
+    if (value?.schema === 1 && value.config_mutation_timeout_ms === 190_000) timeout = NETWORK_CONFIG_TIMEOUT_MS;
+  } catch (error) {
+    mutationCapabilityCache = undefined;
+    // Older API builds have no optional route; unsupported engines retain the
+    // legacy mutation budget. Transport/auth failures never trigger a write.
+    if (!(error instanceof APIError) || (error.status !== 404 && error.code !== "M5_CAPABILITY_UNSUPPORTED")) throw error;
+  }
+  mutationCapabilityCache = { token, until: Date.now() + 2_000, timeout };
+  return timeout;
+}
 
 export function storedToken(): string {
   return window.localStorage.getItem(TOKEN_KEY) ?? "";
@@ -41,7 +71,8 @@ export async function api<T>(path: string, init: RequestInit = {}, token = store
   // Runtime-backed reads can wait on a bounded engine IPC query. Do not let
   // one stalled upstream request hold the dashboard forever; callers can
   // override this for a known longer operation.
-  const timeout = timeoutMs ?? (method === "GET" ? DEFAULT_READ_TIMEOUT_MS : DEFAULT_WRITE_TIMEOUT_MS);
+  const configMutation = method === "POST" && (path === "/api/v1/policies/commit" || path === "/api/v1/policies/rollback");
+  const timeout = timeoutMs ?? (configMutation ? await configMutationTimeout(token, init.signal) : method === "GET" ? DEFAULT_READ_TIMEOUT_MS : DEFAULT_WRITE_TIMEOUT_MS);
   const controller = new AbortController();
   let timedOut = false;
   let timer: number | undefined;

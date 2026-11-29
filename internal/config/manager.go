@@ -315,6 +315,9 @@ func (Validator) Validate(c domain.Config) []string {
 	}
 	errs = append(errs, ValidateInspection(c)...)
 	errs = append(errs, ValidateRequestGate(c)...)
+	for _, issue := range ValidateNetworkServices(c) {
+		errs = append(errs, issue.String())
+	}
 	return errs
 }
 
@@ -911,6 +914,7 @@ func incrementVersion(current uint64) (uint64, error) {
 
 func cloneConfig(value domain.Config) domain.Config {
 	clone := value
+	clone.NetworkServices = domain.CloneNetworkServices(value.NetworkServices)
 	clone.Interfaces = append([]domain.Interface(nil), value.Interfaces...)
 	for index := range clone.Interfaces {
 		clone.Interfaces[index].IPv4Addresses = append([]string(nil), value.Interfaces[index].IPv4Addresses...)

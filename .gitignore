@@ -1,4 +1,6 @@
 state/
+!internal/networkservices/state/
+!internal/networkservices/state/**
 .tools/
 .gopath/
 dist/

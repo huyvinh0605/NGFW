@@ -467,7 +467,7 @@ func TestM2RuntimeAutomaticallyEvaluatesObservedForwardSession(t *testing.T) {
 	t.Fatalf("observed session was not evaluated: %+v", runtime.Store.List())
 }
 
-func TestM2RuntimeMarksLoopbackDecisionUnavailable(t *testing.T) {
+func TestM2RuntimeMarksManagementInputDecisionUnavailable(t *testing.T) {
 	source := conntrack.NewFakeSource(10)
 	config := domain.Config{
 		DefaultDeny: true,
@@ -485,7 +485,7 @@ func TestM2RuntimeMarksLoopbackDecisionUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Stop()
-	original := domain.Tuple{Family: domain.FamilyIPv4, SrcIP: netip.MustParseAddr("127.0.0.1"), SrcPort: 41000, DstIP: netip.MustParseAddr("127.0.0.1"), DstPort: 8080, Protocol: 6}
+	original := domain.Tuple{Family: domain.FamilyIPv4, SrcIP: netip.MustParseAddr("203.0.113.10"), SrcPort: 41000, DstIP: netip.MustParseAddr("192.0.2.2"), DstPort: 8080, Protocol: 6}
 	reply := original.Reverse()
 	record := conntrack.Record{Identity: domain.ConntrackIdentity{BootID: "boot", NetworkNS: "init", Family: domain.FamilyIPv4, ID: 71, KernelStart: 71, Original: original}, OriginalTuple: original, ReplyTuple: &reply, Presence: conntrack.Presence{OriginalTuple: true, ReplyTuple: true, ID: true}}
 	if err := source.Emit(conntrack.Event{Kind: conntrack.EventNew, Record: record}); err != nil {
@@ -496,14 +496,14 @@ func TestM2RuntimeMarksLoopbackDecisionUnavailable(t *testing.T) {
 		items := runtime.Store.List()
 		if len(items) == 1 && items[0].DecisionReason != "" {
 			got := items[0]
-			if got.SourceZone != connectivity.ZoneLocal || got.DestinationZone != connectivity.ZoneLocal || got.Decision != "" || got.CacheState != domain.CacheNotEvaluated || !strings.Contains(got.DecisionReason, "outside") {
-				t.Fatalf("loopback session=%+v", got)
+			if got.ConnectionType != domain.ConnectionIn || got.DestinationZone != connectivity.ZoneLocal || got.Decision != "" || got.CacheState != domain.CacheNotEvaluated || !strings.Contains(got.DecisionReason, "outside") {
+				t.Fatalf("management input session=%+v", got)
 			}
 			return
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("loopback session not classified: %+v", runtime.Store.List())
+	t.Fatalf("management input session not classified: %+v", runtime.Store.List())
 }
 
 func TestM2RuntimePeriodicResyncRefreshesMissingCounters(t *testing.T) {

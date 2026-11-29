@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"reflect"
+	"slices"
 	"time"
 
 	configpkg "github.com/kltngfw/ngfw/internal/config"
@@ -40,10 +42,18 @@ func validRuntimeDescriptor(runtime domain.RequestGateRuntime) bool {
 		return false
 	}
 	if !runtime.Config.Enabled {
-		return !runtime.InterceptionReady && !runtime.RequiresCA && runtime.PreparationID == ""
+		return !runtime.InterceptionReady && !runtime.RequiresCA && runtime.PreparationID == "" && len(runtime.InboundTLS) == 0
 	}
 	if runtime.PreparationID != "" && (!domain.ValidGateInstanceID(runtime.PreparationID) || runtime.InterceptionReady) {
 		return false
+	}
+	if len(runtime.InboundTLS) > configpkg.MaxInboundTLSBindings {
+		return false
+	}
+	for _, binding := range runtime.InboundTLS {
+		if configpkg.ValidateInboundTLSBinding(binding) != nil {
+			return false
+		}
 	}
 	return len(configpkg.ValidateRequestGate(domain.Config{RequestGate: &runtime.Config})) == 0
 }
@@ -136,14 +146,15 @@ func (supervisor *RuntimeSupervisor) Reconcile(ctx context.Context) error {
 	// A failed preparation can legitimately return to the older Running
 	// generation. Only a descriptor issued by this engine may direct it.
 	stale := supervisor.descriptor.PreparationID == "" && next.PreparationID == "" && next.EngineInstanceID == supervisor.descriptor.EngineInstanceID && next.ConfigGeneration < supervisor.descriptor.ConfigGeneration
-	changedWithoutGeneration := supervisor.descriptor.PreparationID == "" && next.PreparationID == "" && next.EngineInstanceID == supervisor.descriptor.EngineInstanceID && next.ConfigGeneration == supervisor.descriptor.ConfigGeneration && (next.Config != supervisor.descriptor.Config || next.RequiresCA != supervisor.descriptor.RequiresCA)
+	sameRequirements := next.Config == supervisor.descriptor.Config && next.RequiresCA == supervisor.descriptor.RequiresCA && slices.Equal(next.InboundTLS, supervisor.descriptor.InboundTLS)
+	changedWithoutGeneration := supervisor.descriptor.PreparationID == "" && next.PreparationID == "" && next.EngineInstanceID == supervisor.descriptor.EngineInstanceID && next.ConfigGeneration == supervisor.descriptor.ConfigGeneration && !sameRequirements
 	if err != nil || !validRuntimeDescriptor(next) || stale || changedWithoutGeneration {
 		supervisor.Close()
 		supervisor.failure = "GATE_ENGINE_UNAVAILABLE"
 		return errors.New(supervisor.failure)
 	}
-	if next != supervisor.descriptor {
-		promoted := supervisor.descriptor.PreparationID != "" && next.PreparationID == "" && next.InterceptionReady && next.EngineInstanceID == supervisor.descriptor.EngineInstanceID && next.ConfigGeneration == supervisor.descriptor.ConfigGeneration && next.Config == supervisor.descriptor.Config && next.RequiresCA == supervisor.descriptor.RequiresCA
+	if !reflect.DeepEqual(next, supervisor.descriptor) {
+		promoted := supervisor.descriptor.PreparationID != "" && next.PreparationID == "" && next.InterceptionReady && next.EngineInstanceID == supervisor.descriptor.EngineInstanceID && next.ConfigGeneration == supervisor.descriptor.ConfigGeneration && sameRequirements
 		if promoted && next.ExpectedArtifacts != (domain.RequestGateArtifacts{}) && beat.Artifacts != next.ExpectedArtifacts {
 			promoted = false
 		}

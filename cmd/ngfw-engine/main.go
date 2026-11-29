@@ -104,7 +104,7 @@ func main() {
 		return controller.ApplyRuntimePrepared(applyContext, desired, options, targetGeneration)
 	}
 	generation := m.Version().Version
-	program, programErr := connectivity.CompileForCapabilities(m.Running(), generation, connectivity.Capabilities{Inspection: true, RequestGate: true})
+	program, programErr := connectivity.CompileForCapabilities(m.Running(), generation, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: routingOptIn()})
 	if programErr != nil {
 		logger.Error("M2 connectivity program failed", "error", programErr)
 		os.Exit(1)
@@ -124,6 +124,9 @@ func main() {
 		runtimeLimits.MaxEventQueue = m.Running().MaxEventsQueue
 	}
 	runtimeEngine := engine.NewRuntime(source, program, m.Version().Version, runtimeLimits)
+	if os.Getenv("NGFW_NETWORK_NAMESPACE") == "" {
+		runtimeEngine.SetHostAddressSource(engine.SystemHostAddresses)
+	}
 	gateService := &engine.GateService{Runtime: runtimeEngine, Scope: flow.Scope{NetworkNamespace: os.Getenv("NGFW_NETWORK_NAMESPACE")}}
 	gateService.RunningConfig = func() (domain.Config, uint64) {
 		before := m.Version().Version
@@ -158,14 +161,55 @@ func main() {
 		gateService.CompleteGatePreparation()
 		return nil
 	}
-	startupContext, cancelStartup := context.WithTimeout(ctx, 60*time.Second)
+	startupBudget := 60 * time.Second
+	if routingOptIn() {
+		startupBudget = 180 * time.Second
+	}
+	startupContext, cancelStartup := context.WithTimeout(ctx, startupBudget)
+	routingServices, routingErr := newRoutingServices(startupContext, routingOptIn(), stateDir, m, network, controller, compileOptions, applyDataplane, finalizeActivation)
+	if routingErr != nil {
+		cancelStartup()
+		logger.Error("routing assembly unavailable; owned state was not changed", "error", routingErr)
+		os.Exit(1)
+	}
+	if routingServices != nil {
+		if routingServices.ha != nil {
+			go routingServices.ha.Run(ctx)
+			go func() {
+				if err := routingServices.ha.monitor.Run(ctx); err != nil && ctx.Err() == nil {
+					logger.Error("M5 VRRP observer stopped", "error", err)
+				}
+			}()
+		}
+		if err := validateInspectionArtifacts(m.Running()); err != nil {
+			cancelStartup()
+			logger.Error("M3 artifacts failed before routing recovery", "error", err)
+			os.Exit(1)
+		}
+		if err := routingServices.coordinator.Recover(startupContext, m.Running(), m.Version().Version); err != nil {
+			cancelStartup()
+			logger.Error("routing startup recovery required", "error", err)
+			os.Exit(1)
+		}
+	}
 	startupGeneration := m.Version().Version
 	if err := validateInspectionArtifacts(m.Running()); err != nil {
 		cancelStartup()
 		logger.Error("running M3 configuration references unavailable or modified inspection artifacts", "error", err)
 		os.Exit(1)
 	}
-	if err := applyDataplane(startupContext, m.Running(), startupGeneration); err != nil {
+	startupApply := applyDataplane
+	if routingServices != nil {
+		startupApply = routingServices.coordinator.Apply
+	}
+	// Effective M5 is already reconciled from the exact persisted activation
+	// snapshot by outer recovery. Do not replace its epoch with a fresh compile.
+	if err := func() error {
+		if routingServices != nil && domain.UsesNetworkServices(m.Running()) {
+			return nil
+		}
+		return startupApply(startupContext, m.Running(), startupGeneration)
+	}(); err != nil {
 		cancelStartup()
 		logger.Error("startup dataplane reconciliation failed", "error", err)
 		os.Exit(1)
@@ -288,9 +332,20 @@ func main() {
 	startupInspectionErr := configureInspection(m.Running())
 	if startupInspectionErr != nil {
 		logger.Warn("inspection runtime configuration failed", "error", startupInspectionErr)
+		if routingServices != nil && domain.UsesNetworkServices(m.Running()) {
+			fenceCtx, cancelFence := context.WithTimeout(context.Background(), 10*time.Second)
+			fenceErr := routingServices.coordinator.FencePublished(fenceCtx)
+			cancelFence()
+			logger.Error("routing startup remains fenced until inspection lifecycle recovers", "error", fenceErr)
+			os.Exit(1)
+		}
 	} else {
 		finalizeContext, finalizeCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if finalizeErr := finalizeActivation(finalizeContext, m.Running(), m.Version().Version); finalizeErr != nil {
+		startupFinalize := finalizeActivation
+		if routingServices != nil {
+			startupFinalize = routingServices.coordinator.Finalize
+		}
+		if finalizeErr := startupFinalize(finalizeContext, m.Running(), m.Version().Version); finalizeErr != nil {
 			logger.Warn("startup activation journal remains pending", "error", finalizeErr)
 		}
 		finalizeCancel()
@@ -344,7 +399,20 @@ func main() {
 		return result
 	}
 	service.AfterActivate = func(_ context.Context, value domain.Config, _ uint64) error { return configureInspection(value) }
-	go monitorNetwork(ctx, controller, logger)
+	if routingServices != nil {
+		service.NetworkServices = routingServices.reads
+		if err := service.InstallRoutingCoordinator(routingServices.coordinator); err != nil {
+			logger.Error("routing service installation failed", "error", err)
+			os.Exit(1)
+		}
+		go routingServices.coordinator.RunRoutingStatus(ctx, routingServices.reads.Cache)
+		go routingServices.coordinator.RunRoutingReconcile(ctx)
+		go monitorNetwork(ctx, controller, logger, func(ctx context.Context) (bool, error) {
+			return routingServices.coordinator.MaintainNetwork(ctx, controller.MaintainNetwork)
+		})
+	} else {
+		go monitorNetwork(ctx, controller, logger)
+	}
 	ipcServer := engineipc.NewRuntimeServer(engineipc.DefaultSocketPath(stateDir), service)
 	ipcErrors := make(chan error, 1)
 	go func() { ipcErrors <- ipcServer.Serve(ctx) }()

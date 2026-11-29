@@ -1,0 +1,28 @@
+{
+  "neighbors": {
+    "192.0.2.1": [
+      {
+        "priority": 1,
+        "state": "Full/-",
+        "nbrPriority": 1,
+        "nbrState": "Full/-",
+        "converged": "Full",
+        "role": "DROther",
+        "upTimeInMsec": 246,
+        "deadTimeMsecs": 39746,
+        "routerDeadIntervalTimerDueMsec": 39746,
+        "upTime": "0.246s",
+        "deadTime": "39.746s",
+        "address": "192.0.2.1",
+        "ifaceAddress": "192.0.2.1",
+        "ifaceName": "r1:192.0.2.2",
+        "retransmitCounter": 1,
+        "linkStateRetransmissionListCounter": 1,
+        "requestCounter": 0,
+        "linkStateRequestListCounter": 0,
+        "dbSummaryCounter": 0,
+        "databaseSummaryListCounter": 0
+      }
+    ]
+  }
+}

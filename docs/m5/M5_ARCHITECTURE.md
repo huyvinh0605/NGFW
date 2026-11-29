@@ -29,7 +29,7 @@ SD-WAN, ML/risk. Do not add inactive configuration fields for future features.
 | D08 VIPs | Keepalived alone adds/removes VRRP VIPs. VIPs cannot also be ordinary M1 addresses, proxy listener addresses, route gateways on the same node or manually managed addresses. |
 | D09 Transactions | Existing M1–M4 inner activation plus new outer compensating transaction; no distributed atomicity claim. |
 | D10 Secrets | Immutable versioned SecretRef values in Config; protected files outside API-readable state; generated secret-bearing files never become API payloads. |
-| D11 Runtime | Engine status cache/events observe daemons; peers DOWN/backends DOWN are operational state, not desired-config drift. |
+| D11 Runtime | Bounded current-state status caches observe daemons; ordinary polling/health refreshes do not create global events. Peers DOWN/backends DOWN are operational state, not desired-config drift. Explicit audit/security/recovery events keep their own channels. |
 | D12 HA semantics | Router VIP redundancy is core. No live replication of M2 decisions, M3 evidence, M4 requests or HAProxy connections; no seamless TCP failover claim. |
 
 Source rationale: [FRR route filtering F04](SOURCE_NOTES.md), [VyOS WAN V09](SOURCE_NOTES.md),
@@ -77,7 +77,11 @@ implements the hook and inspects only affected route keys/interfaces.
 
 M1 static claims are `(family,table=254,prefix,metric,gateway,ifindex,type)` plus
 config route ID, observed protocol and manifest digest. Newly adopted M5-managed
-static entries use protocol **196**, reserved by installer after conflict checks.
+static entries use protocol **200**, reserved by installer after conflict checks.
+Implementation correction on 2026-11-17: 196 was rejected because FRR 8.4.4 calls
+it RTPROT_ZSTATIC and treats it as self-originated. Native namespace evidence for
+200 and filtered kernel redistribution is in the implementation report. It is
+not a global namespace allocation; installer/runtime collision checks remain required.
 An existing untagged M1 route is adopted only if it uniquely and exactly matches
 the previous Running/applied snapshot and kernel readback. Unknown same-key
 routes cause `RESOURCE_CONFLICT`; protocol number alone never establishes ownership.
@@ -102,7 +106,7 @@ does not cause M1 reconciliation or an M2 generation increment.
 FRR receives no `ip route`, interface `ip address`, VLAN, NAT or firewall commands.
 M1 static redistribution is not FRR `staticd`: the adapter maps the supported
 `M1_STATIC` source to an exact configured-prefix allowlist over kernel routes.
-Require VM evidence that the pinned FRR sees protocol-196 entries correctly.
+Require VM evidence that the pinned FRR sees protocol-200 entries correctly.
 Unfiltered kernel/connected redistribution, redistribution loops, and implicit
 advertisement of management/VIPs are rejected.
 
@@ -184,8 +188,10 @@ replay rules and live bypass tests. This plan does not invent that pipeline.
 Keepalived starts groups as BACKUP and owns protocol 112, election and VIP changes.
 Core uses IPv4 VRRPv3, configured unicast peers on the same L2 link, priority
 1..254, advert interval 1..10 seconds; preemption is explicit and initially off.
-Sync groups tie related WAN/LAN VIPs; member settings/health dependencies must
-agree. No Candidate-supplied scripts, `virtual_routes`, static addresses, firewall
+Sync groups tie related WAN/LAN VIPs; member effective priorities,
+preemption/advert settings and normalized health dependencies must agree on a
+node. Peer nodes must use coherent group preferences; no cross-node config
+replication is provided. No Candidate-supplied scripts, `virtual_routes`, static addresses, firewall
 directives, BFD instance or IPVS stanza is allowed in the VRRP adapter.
 
 Engine writes an atomic readiness record every second only while its committed
@@ -195,6 +201,14 @@ record and age <=5 seconds. Keepalived `track_script` uses weight zero so failur
 enters FAULT. Missing/expired readiness after engine crash prevents indefinite
 MASTER ownership. Keepalived, not the helper, changes VIPs. API liveness is not
 a readiness dependency. Recovery obeys configured preemption/delay.
+
+Implementation checkpoint 18/11/2026: instance/sync names use stable configured
+IDs; script names include the generation so Keepalived cannot restore a previous
+generation's successful check by name on reload. The exact fixed helper and
+unprivileged local account must pass installed-profile verification before
+prepare and again before lifecycle start/reload; Keepalived can otherwise remove
+an unusable script. The renderer alone is not an installation/activation gate.
+[Native renderer/preflight evidence](../../artifacts/m5-keepalived-20261118/RESULTS.md).
 
 Two nodes have separate physical/MGMT addresses and separate Running versions.
 Core supplies no config replication or consensus. Acceptance deploys matching
@@ -223,8 +237,10 @@ on cancellation, and secret-bearing stderr/deltas never enter general logs.
 Status has separate `configured`, `process_reachable`, `config_applied`,
 `operational`, `degraded`, `generation`, `observed_at`, `stale_after`, and reason.
 No-neighbor and no-backend are not syntax success failures, but are visibly
-unhealthy. Emit structured events/counters for validation/apply/reconcile failures,
-role/neighbor/backend changes, timeouts, stale observations and compensation.
+unhealthy. Bounded current-state counters cover role/neighbor/backend changes,
+timeouts and stale observations. Validation/apply/recovery failures and explicit
+audit operations use their respective existing channels. Ordinary polling/FIFO
+notifications never create retained global runtime events.
 Read APIs use immutable bounded caches; they never spawn a process per browser poll.
 
 ## 8. Apply transaction and recovery
@@ -289,7 +305,7 @@ not compared with Running static arrays or replayed from snapshots.
 | 1 | M1 owns static routes; FRR staticd is disabled. |
 | 2 | FRR zebra owns dynamically learned routes. |
 | 3 | No same-key independent write. Generated FIB reservations and a verified handoff prevent it; a conflict fails before M1 mutation. |
-| 4 | Exact resource claims + protocol196 for adopted M1 routes; FRR protocol/source evidence for dynamic entries; connected kernel routes stay separate. |
+| 4 | Exact resource claims + protocol200 for adopted M1 routes; FRR protocol/source evidence for dynamic entries; connected kernel routes stay separate. |
 | 5 | Yes by design: startup restores desired protocol config and owned static objects; it never sweeps dynamic routes. VM A04/A05 prove it. |
 | 6 | Separate RoutingPolicy/PrefixList/RouteMap types, not SecurityPolicy fields. |
 | 7 | FRR-managed WAN ECMP/failover coexists with dynamic routing because FRR is the only dynamic writer. Independent WAN-LB is not supported. |

@@ -165,7 +165,11 @@ Quyết định implementation:
 Bật/persist `nf_conntrack_acct=1`, `nf_conntrack_events=1` và
 `nf_conntrack_timestamp=1` khi kernel hỗ trợ; xác minh readback. Accounting và
 timestamp có thể thiếu ở connection đã có trước khi bật; API phải báo missing,
-không báo 0/CreatedAt giả. Không tự tăng `nf_conntrack_max`, đổi TCP timeout hay
+không báo 0/CreatedAt giả. Cập nhật cấu hình ngày 23/11/2026: theo yêu cầu admin,
+installer đặt TCP `ESTABLISHED` idle timeout thành 86400 giây trong
+`deploy/92-ngfw-conntrack-timeouts.conf`; lưu lượng làm mới hạn idle, không giới
+hạn tuổi tuyệt đối của kết nối đang hoạt động. M4 proxy idle timeout là cấu hình
+riêng. Không tự tăng `nf_conntrack_max`, đổi các TCP state timeout khác hay
 tắt checksum/rp_filter. Nguồn: [Linux 6.8 conntrack sysctls](https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/networking/nf_conntrack-sysctl.rst).
 
 ### B.3. Tuple, identity và NAT alias
@@ -455,10 +459,16 @@ ICMP có ID/type/code riêng. Runtime nft selectors dựa trên original tuple �
 hai chiều nên NAT không làm mất match. Bộ set phải có capacity/timeout hoặc GC
 có xác nhận, không tăng mãi khi mất DESTROY.
 
-API DELETE session đổi nghĩa thực hiện thành revoke: install guard trước,
-đánh dấu INVALIDATED/REVOKED, giữ record đến kernel DESTROY hoặc cleanup. Trả
-`revoked=true`, `enforcement=DROP`, `tcp_reset_sent=false`; không nói đã reset TCP
-hoặc đóng socket chỉ vì xóa store/conntrack. Không tự flush/delete mọi connection.
+Theo yêu cầu quản trị 23/11/2026, API DELETE session thực hiện kết thúc state:
+install guard trước, đánh dấu INVALIDATED/REVOKED, rồi CT_DELETE đúng original
+tuple + family + zone + CT ID sau khi xác minh kernel start/boot/namespace.
+Chỉ sau kernel ACK (hoặc xác nhận incarnation đó đã mất) mới đóng active snapshot
+và trả `terminated=true`, `conntrack_deleted=true`, `tcp_reset_sent=false`.
+UI kiểm tra biên nhận trước khi báo thành công; IPC `terminate_session` tránh
+nhầm ACK revoke-only của engine cũ là kết thúc state. Không gửi TCP RST chủ động
+và không tuyên bố socket ở hai endpoint đã đóng. Lỗi kernel giữ record DROP và
+trả lỗi. RevokeContext nội bộ vẫn chỉ chặn đến hết lifecycle kernel. Không tự
+flush/delete mọi connection.
 Revoke set không tự hết TTL trong khi kernel entry còn sống: GC chỉ remove sau
 DESTROY đúng identity hoặc bounded Get/full resync xác nhận entry đã mất. Set
 có trần 10.000 để engine chết cũng không gây tăng RAM vô hạn; khi đầy phải từ

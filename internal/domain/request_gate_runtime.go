@@ -4,11 +4,12 @@ package domain
 // It carries limits, never a second copy of firewall policies or CA keys.
 // InterceptionReady can only be set by verified engine dataplane activation.
 type RequestGateRuntime struct {
-	EngineInstanceID  string            `json:"engine_instance_id"`
-	ConfigGeneration  uint64            `json:"config_generation"`
-	Config            RequestGateConfig `json:"config"`
-	RequiresCA        bool              `json:"requires_ca"`
-	InterceptionReady bool              `json:"interception_ready"`
+	EngineInstanceID  string              `json:"engine_instance_id"`
+	ConfigGeneration  uint64              `json:"config_generation"`
+	Config            RequestGateConfig   `json:"config"`
+	RequiresCA        bool                `json:"requires_ca"`
+	InboundTLS        []InboundTLSBinding `json:"inbound_tls,omitempty"`
+	InterceptionReady bool                `json:"interception_ready"`
 	// PreparationID permits resource preflight, never traffic authorization.
 	PreparationID     string               `json:"preparation_id,omitempty"`
 	ExpectedArtifacts RequestGateArtifacts `json:"expected_artifacts"`
@@ -17,10 +18,11 @@ type RequestGateRuntime struct {
 // Public artifact identities bind activation to the actual loaded detector
 // rules and CA certificate. Private-key hashes are deliberately absent.
 type RequestGateArtifacts struct {
-	RulesetID        string `json:"ruleset_id"`
-	RulesetHash      string `json:"ruleset_hash"`
-	WorkerConfigHash string `json:"worker_config_hash"`
-	CAFingerprint    string `json:"ca_fingerprint,omitempty"`
+	RulesetID             string `json:"ruleset_id"`
+	RulesetHash           string `json:"ruleset_hash"`
+	WorkerConfigHash      string `json:"worker_config_hash"`
+	CAFingerprint         string `json:"ca_fingerprint,omitempty"`
+	InboundTLSFingerprint string `json:"inbound_tls_fingerprint,omitempty"`
 }
 
 // RequestGateHeartbeat reports observations for exactly one engine generation.
@@ -58,7 +60,7 @@ func ValidGateInstanceID(value string) bool {
 
 func ValidGateFailureCode(code string) bool {
 	switch code {
-	case "", "GATE_ENGINE_UNAVAILABLE", "GATE_INTERCEPTION_UNAVAILABLE", "GATE_RUNTIME_INVALID", "GATE_CA_UNAVAILABLE", "GATE_SENSOR_UNAVAILABLE", "GATE_LISTENER_UNAVAILABLE", "GATE_RULESET_UNAVAILABLE", "PROXY_ORIGINAL_DST_UNAVAILABLE":
+	case "", "GATE_ENGINE_UNAVAILABLE", "GATE_INTERCEPTION_UNAVAILABLE", "GATE_RUNTIME_INVALID", "GATE_CA_UNAVAILABLE", "GATE_INBOUND_CERTIFICATE_UNAVAILABLE", "GATE_SENSOR_UNAVAILABLE", "GATE_LISTENER_UNAVAILABLE", "GATE_RULESET_UNAVAILABLE", "PROXY_ORIGINAL_DST_UNAVAILABLE":
 		return true
 	default:
 		return false

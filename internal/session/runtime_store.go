@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	ErrRuntimeCapacity = errors.New("runtime session capacity reached")
-	ErrSessionMissing  = domain.ErrRuntimeSessionNotFound
-	ErrIdentityMissing = errors.New("conntrack identity is incomplete")
-	ErrAliasAmbiguous  = errors.New("tuple alias resolves to multiple sessions")
-	ErrStaleEvent      = errors.New("stale conntrack event")
-	ErrStaleDecision   = errors.New("stale policy decision")
+	ErrRuntimeCapacity  = errors.New("runtime session capacity reached")
+	ErrSessionMissing   = domain.ErrRuntimeSessionNotFound
+	ErrIdentityMissing  = errors.New("conntrack identity is incomplete")
+	ErrAliasAmbiguous   = errors.New("tuple alias resolves to multiple sessions")
+	ErrStaleEvent       = errors.New("stale conntrack event")
+	ErrStaleDecision    = errors.New("stale policy decision")
+	ErrTelemetryRetired = errors.New("terminal session telemetry retired")
 )
 
 type RuntimeLimits struct {
@@ -45,6 +46,7 @@ type SessionFilter struct {
 	State           domain.SessionState
 	Decision        domain.Decision
 	TupleView       string
+	ConnectionType  domain.ConnectionType
 }
 
 type Page struct {
@@ -96,6 +98,7 @@ type RuntimeStore struct {
 	closed              []domain.RuntimeSession
 	tombstones          []tombstone
 	expiryRetryAfter    map[string]time.Time
+	retiredTelemetry    map[conntrackKey]retiredTelemetry
 	limits              RuntimeLimits
 	baseHistoryMax      int
 	baseHistoryTTL      time.Duration
@@ -207,6 +210,9 @@ func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (do
 	record.Identity = identity
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.telemetryRetiredLocked(identity) {
+		return domain.RuntimeSession{}, false, false, ErrTelemetryRetired
+	}
 	if id := s.resolveIdentityLocked(identity); id != "" {
 		if existing := s.byID[id]; existing != nil {
 			s.rememberIdentityLocked(id, identity)
@@ -327,14 +333,21 @@ func tombstoneIdentityMatches(previous, current domain.ConntrackIdentity) bool {
 	return previous.KernelStart == 0 || current.KernelStart == 0 || previous.KernelStart == current.KernelStart
 }
 
+// IsClosingTCPState reports the kernel states represented as CLOSING in Sessions.
+func IsClosingTCPState(state string) bool {
+	switch strings.ToUpper(state) {
+	case "FIN_WAIT", "CLOSE_WAIT", "LAST_ACK", "TIME_WAIT", "CLOSE":
+		return true
+	default:
+		return false
+	}
+}
+
 func stateFor(r conntrack.Record) domain.SessionState {
-	if strings.EqualFold(r.TCPState, "ESTABLISHED") || strings.EqualFold(r.TCPState, "FIN_WAIT") || strings.EqualFold(r.TCPState, "CLOSE_WAIT") || strings.EqualFold(r.TCPState, "LAST_ACK") || strings.EqualFold(r.TCPState, "TIME_WAIT") || strings.EqualFold(r.TCPState, "CLOSE") {
-		if strings.EqualFold(r.TCPState, "ESTABLISHED") {
-			return domain.SessionEstablished
-		}
+	if IsClosingTCPState(r.TCPState) {
 		return domain.SessionClosing
 	}
-	if r.SeenReply {
+	if strings.EqualFold(r.TCPState, "ESTABLISHED") || r.SeenReply {
 		return domain.SessionEstablished
 	}
 	return domain.SessionNew
@@ -710,6 +723,7 @@ func (s *RuntimeStore) Get(id string) (domain.RuntimeSession, bool) {
 func (s *RuntimeStore) Close(identity domain.ConntrackIdentity, reason string, now time.Time) (domain.RuntimeSession, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.finishRetirementLocked(identity, now)
 	id := s.resolveIdentityLocked(identity)
 	if id == "" {
 		if identity.ID != 0 {
@@ -801,6 +815,30 @@ func (s *RuntimeStore) Delete(id string, reason string, now time.Time) error {
 	s.stats.Active = uint64(len(s.byID))
 	s.revision++
 	return nil
+}
+
+// ForgetTelemetry releases an excluded local flow without retaining history or
+// a tombstone. Guarded/revoked sessions keep their normal cleanup lifecycle.
+func (s *RuntimeStore) ForgetTelemetry(identity domain.ConntrackIdentity) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := s.resolveIdentityLocked(identity)
+	if id == "" {
+		return true
+	}
+	v := s.byID[id]
+	if v == nil || v.Revoked || v.OriginalTuple != identity.Original ||
+		identity.KernelStart != 0 && v.Identity.KernelStart != 0 && identity.KernelStart != v.Identity.KernelStart {
+		return false
+	}
+	if v.Inspection != nil && v.Inspection.Enforcement.Status == domain.EnforcementApplied {
+		return false
+	}
+	s.removeIndexesLocked(id)
+	delete(s.byID, id)
+	s.stats.Active = uint64(len(s.byID))
+	s.revision++
+	return true
 }
 
 func (s *RuntimeStore) Invalidate(id string, generation uint64, reason string, now time.Time) (domain.RuntimeSession, error) {
@@ -931,17 +969,22 @@ func ptrTime(value time.Time) *time.Time { return &value }
 // SetZones records the deterministic zone enrichment obtained from the
 // current connectivity program. It is intentionally separate from Apply so a
 // conntrack adapter never has to invent interface metadata.
-func (s *RuntimeStore) SetZones(id, source, destination string) (domain.RuntimeSession, error) {
+func (s *RuntimeStore) SetZones(id, source, destination string, connectionTypes ...domain.ConnectionType) (domain.RuntimeSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.byID[id]
 	if !ok {
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
-	if v.SourceZone == source && v.DestinationZone == destination {
+	kind := v.ConnectionType
+	if len(connectionTypes) > 0 {
+		kind = connectionTypes[0]
+	}
+	if v.SourceZone == source && v.DestinationZone == destination && v.ConnectionType == kind {
 		return v.Clone(), nil
 	}
 	v.SourceZone, v.DestinationZone = source, destination
+	v.ConnectionType = kind
 	v.Revision++
 	s.revision++
 	return v.Clone(), nil
@@ -1005,6 +1048,9 @@ func (s *RuntimeStore) Query(filter SessionFilter, page Page) PageResult {
 }
 
 func matches(v domain.RuntimeSession, f SessionFilter) bool {
+	if f.ConnectionType != "" && v.ConnectionType != f.ConnectionType {
+		return false
+	}
 	matchesTuple := func(o domain.Tuple) bool {
 		if f.SourceIP != "" && !strings.EqualFold(o.SrcIP.String(), f.SourceIP) {
 			return false
@@ -1151,6 +1197,11 @@ func (s *RuntimeStore) PruneClosed(now time.Time) {
 }
 
 func (s *RuntimeStore) pruneClosedLocked(now time.Time) {
+	for key, retired := range s.retiredTelemetry {
+		if !retired.RemoveAfter.IsZero() && !retired.RemoveAfter.After(now) {
+			delete(s.retiredTelemetry, key)
+		}
+	}
 	cutoff := now.Add(-s.limits.ClosedTTL)
 	kept := s.closed[:0]
 	for _, value := range s.closed {
@@ -1194,9 +1245,20 @@ func (s *RuntimeStore) ReconcileMissing(seen []domain.ConntrackIdentity, before 
 	defer s.mu.Unlock()
 
 	seenIDs := make(map[string]struct{}, len(seen))
+	seenRetired := make(map[conntrackKey]struct{})
 	for _, identity := range seen {
 		if id := s.resolveIdentityLocked(identity); id != "" {
 			seenIDs[id] = struct{}{}
+		}
+		if key, ok := makeConntrackKey(identity); ok {
+			if retired, exists := s.retiredTelemetry[key]; exists && retiredIdentityMatches(retired.Identity, identity) {
+				seenRetired[key] = struct{}{}
+			}
+		}
+	}
+	for key, retired := range s.retiredTelemetry {
+		if _, present := seenRetired[key]; !present && !retired.At.After(before) {
+			s.finishRetirementLocked(retired.Identity, now)
 		}
 	}
 	removed := make([]domain.RuntimeSession, 0)

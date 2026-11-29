@@ -25,6 +25,8 @@ type RuntimeServiceAdapter struct {
 	Runtime *Runtime
 	Gate    *GateService
 	Config  *config.Manager
+	// Optional cached M5 read surface. This alone does not authorize activation.
+	NetworkServices NetworkServicesRuntimeReader
 	// CacheOptions reads the generation and mark layout of the applied ruleset.
 	CacheOptions func() (dataplane.M2CompileOptions, uint64)
 	Apply        func(context.Context, domain.Config) error
@@ -49,6 +51,7 @@ type RuntimeServiceAdapter struct {
 	applyMu               sync.Mutex
 	mu                    sync.Mutex
 	receipts              map[string]domain.ConfigVersion
+	routing               *NetworkServicesCoordinator
 }
 
 func NewRuntimeServiceAdapter(runtime *Runtime, manager *config.Manager, apply func(context.Context, domain.Config) error) *RuntimeServiceAdapter {
@@ -56,6 +59,9 @@ func NewRuntimeServiceAdapter(runtime *Runtime, manager *config.Manager, apply f
 }
 
 func (s *RuntimeServiceAdapter) applyConfig(ctx context.Context, value domain.Config, generation uint64) error {
+	if s.routing != nil {
+		return s.routing.Apply(ctx, value, generation)
+	}
 	if s.ApplyGeneration != nil {
 		return s.ApplyGeneration(ctx, value, generation)
 	}
@@ -66,6 +72,9 @@ func (s *RuntimeServiceAdapter) applyConfig(ctx context.Context, value domain.Co
 }
 
 func (s *RuntimeServiceAdapter) finalizeConfig(ctx context.Context, value domain.Config, generation uint64) error {
+	if s.routing != nil {
+		return s.routing.Finalize(ctx, value, generation)
+	}
 	if s.FinalizeActivation == nil {
 		return nil
 	}
@@ -103,11 +112,21 @@ func (s *RuntimeServiceAdapter) resumeInspection(current *InspectionRuntime, cha
 func (s *RuntimeServiceAdapter) restoreAfterActivationFailure(author, comment string) (domain.ConfigVersion, []domain.RuntimeSession, error) {
 	restoreCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	if s.routing != nil {
+		target, ok := s.Config.RollbackTarget()
+		generation := s.Config.Version().Version
+		if !ok || generation == ^uint64(0) {
+			return s.Config.Version(), nil, errors.New("M5_RECOVERY_REQUIRED: no bounded restoration target")
+		}
+		if err := s.prepareConfig(restoreCtx, target, generation+1, true); err != nil {
+			return s.Config.Version(), nil, err
+		}
+	}
 	restored, restoreErr := s.Config.RollbackWithGeneration(restoreCtx, author, comment, s.applyConfig)
 	if restoreErr != nil || s.Runtime == nil {
 		return restored, nil, restoreErr
 	}
-	program, compileErr := compileRuntimeProgram(s.Config.Running(), restored.Version)
+	program, compileErr := s.compileProgram(s.Config.Running(), restored.Version)
 	if compileErr != nil {
 		return restored, nil, compileErr
 	}
@@ -156,8 +175,14 @@ func (s *RuntimeServiceAdapter) GetRunningConfig(context.Context) (domain.Config
 func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain.Config, expected uint64, author, comment, operationID string) (domain.ConfigVersion, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
+	if s.routing != nil && s.Gate != nil {
+		defer s.Gate.CompleteGatePreparation()
+	}
 	if s.Config == nil || (s.Apply == nil && s.ApplyGeneration == nil) {
 		return domain.ConfigVersion{}, errors.New("privileged activation unavailable")
+	}
+	if err := s.validateRoutingActivation(desired); err != nil {
+		return s.Config.Version(), err
 	}
 	if operationID != "" {
 		s.mu.Lock()
@@ -166,6 +191,9 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 			return version, nil
 		}
 		s.mu.Unlock()
+	}
+	if expected != s.Config.Version().Version {
+		return s.Config.Version(), fmt.Errorf("config version conflict: expected %d, running %d", expected, s.Config.Version().Version)
 	}
 	if errs := config.ExactDuplicatePolicyErrorsForConfig(desired); len(errs) > 0 {
 		return s.Config.Version(), errors.New(strings.Join(errs, "; "))
@@ -185,16 +213,16 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 			return s.Config.Version(), errors.New("policy generation exhausted")
 		}
 		var compileErr error
-		compiled, compileErr = compileRuntimeProgram(desired, expected+1)
+		compiled, compileErr = s.compileProgram(desired, expected+1)
 		if compileErr != nil {
 			return s.Config.Version(), compileErr
 		}
 	}
-	if s.BeforeActivate != nil {
+	if s.BeforeActivate != nil || s.routing != nil {
 		if expected == ^uint64(0) {
 			return s.Config.Version(), errors.New("policy generation exhausted")
 		}
-		if err := s.BeforeActivate(ctx, desired, expected+1); err != nil {
+		if err := s.prepareConfig(ctx, desired, expected+1, false); err != nil {
 			return s.Config.Version(), fmt.Errorf("inspection activation preflight: %w", err)
 		}
 	}
@@ -266,8 +294,16 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comment, operationID string) (domain.ConfigVersion, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
+	if s.routing != nil && s.Gate != nil {
+		defer s.Gate.CompleteGatePreparation()
+	}
 	if s.Config == nil || (s.Apply == nil && s.ApplyGeneration == nil) {
 		return domain.ConfigVersion{}, errors.New("privileged activation unavailable")
+	}
+	if target, ok := s.Config.RollbackTarget(); ok {
+		if err := s.validateRoutingActivation(target); err != nil {
+			return s.Config.Version(), err
+		}
 	}
 	if operationID != "" {
 		s.mu.Lock()
@@ -285,7 +321,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 		}
 	}()
 	targetGeneration := s.Config.Version().Version + 1
-	if s.BeforeActivate != nil {
+	if s.BeforeActivate != nil || s.routing != nil {
 		if targetGeneration == 0 {
 			return s.Config.Version(), errors.New("policy generation exhausted")
 		}
@@ -293,7 +329,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 		if !ok {
 			return s.Config.Version(), errors.New("no previous configuration")
 		}
-		if err := s.BeforeActivate(ctx, target, targetGeneration); err != nil {
+		if err := s.prepareConfig(ctx, target, targetGeneration, false); err != nil {
 			return s.Config.Version(), fmt.Errorf("inspection rollback preflight: %w", err)
 		}
 	}
@@ -306,7 +342,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 	}
 	var changed []domain.RuntimeSession
 	if s.Runtime != nil {
-		program, compileErr := compileRuntimeProgram(s.Config.Running(), version.Version)
+		program, compileErr := s.compileProgram(s.Config.Running(), version.Version)
 		if compileErr != nil {
 			restored, restoredChanged, restoreErr := s.restoreAfterActivationFailure(author, "restore after rollback compile failure")
 			if gateHeld {
@@ -377,7 +413,10 @@ func (s *RuntimeServiceAdapter) ListSessions(ctx context.Context, query domain.S
 	if s.Runtime == nil {
 		return domain.SessionPage{}, errors.New("runtime unavailable")
 	}
-	filter := session.SessionFilter{SourceIP: query.SourceIP, DestinationIP: query.DestinationIP, Protocol: query.Protocol, SourceZone: query.SourceZone, DestinationZone: query.DestinationZone, State: query.State, Decision: query.Decision, TupleView: query.TupleView}
+	if query.ConnectionType != "" && !query.ConnectionType.Valid() {
+		return domain.SessionPage{}, errors.New("invalid connection_type")
+	}
+	filter := session.SessionFilter{SourceIP: query.SourceIP, DestinationIP: query.DestinationIP, Protocol: query.Protocol, SourceZone: query.SourceZone, DestinationZone: query.DestinationZone, State: query.State, Decision: query.Decision, TupleView: query.TupleView, ConnectionType: query.ConnectionType}
 	page := session.Page{Number: query.Page, Size: query.PageSize}
 	result := s.Runtime.Store.Query(filter, page)
 	// Refresh only a bounded prefix of the returned page. Broad dashboard
@@ -475,7 +514,9 @@ func (s *RuntimeServiceAdapter) RevokeSession(ctx context.Context, id, reason st
 	if s.Runtime == nil {
 		return errors.New("runtime unavailable")
 	}
-	return s.Runtime.RevokeContext(ctx, id, reason)
+	// Preserve the IPC operation name for compatibility; management DELETE
+	// ends the kernel state as well as revoking the forwarding decision.
+	return s.Runtime.TerminateContext(ctx, id, reason)
 }
 func (s *RuntimeServiceAdapter) AddTemporaryBlock(ctx context.Context, block domain.TemporaryBlock) error {
 	if s.Runtime == nil {

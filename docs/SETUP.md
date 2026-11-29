@@ -106,6 +106,22 @@ it does not configure automatic startup after reboot. The default `0.0.0.0`
 exposes it on the VM's listening interfaces. Use the management network when
 accessing it remotely, such as `http://192.168.100.1:5173` in this lab.
 
+## TCP session timeout
+
+The Linux appliance installer sets the TCP `ESTABLISHED` conntrack idle timeout
+to **86400 seconds (24 hours)** using
+`deploy/92-ngfw-conntrack-timeouts.conf`. It loads `nf_conntrack` at boot before
+sysctl settings are applied. The separate timeout file is preserved when the
+engine writes its accounting/events/timestamp settings at startup.
+
+This matches the TCP established timeout in pfSense's Normal optimization
+mode ([Netgate documentation](https://docs.netgate.com/pfsense/en/latest/config/advanced-firewall-nat.html#firewall-optimization-options)).
+Traffic refreshes the idle timeout; it is not a maximum lifetime for an active
+connection. FIN/RST and application timeouts can close a connection earlier.
+Existing idle conntrack entries can retain their old remaining timeout until
+traffic refreshes them; changing the sysctl does not rewrite every live entry.
+M4's HTTP proxy idle timeout is a separate setting.
+
 ## M4 and lab-specific assets
 
 M4 is installed separately with `scripts/install-m4-assets.sh`; it requires

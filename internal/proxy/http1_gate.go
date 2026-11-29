@@ -110,6 +110,7 @@ func validRequestDecision(request domain.RequestContext, decision domain.Request
 // TLS HTTP/1.1 uses verified upstream TLS. HTTP/2 streams reuse only the
 // connection-scoped identity allocator; each request has its own gate state.
 type HTTP1RequestGate struct {
+	inboundTLS     map[domain.InboundTLSBinding]inboundTLSMaterial
 	Limits         domain.RequestGateConfig
 	Inspector      RequestInspector
 	Authorizer     RequestAuthorizer
@@ -184,7 +185,15 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 	upstreamHTTP2 := value.TLS && downstream.(*tls.Conn).ConnectionState().NegotiatedProtocol == "h2"
 	// This transport belongs to exactly one downstream connection. Its dial
 	// target and TLS identity cannot be changed by a later request's Host header.
-	transport, err := gate.newUpstreamTransport(value.OriginalDestination, value.TLS, upstreamHTTP2, connectionDecision.UpstreamHost)
+	roots := gate.Roots
+	if binding := connectionDecision.InboundTLSBinding; binding.Enabled() {
+		material, ok := gate.inboundTLS[binding]
+		if !ok {
+			return errInboundCertificate
+		}
+		roots = material.roots
+	}
+	transport, err := gate.newUpstreamTransport(value.OriginalDestination, value.TLS, upstreamHTTP2, connectionDecision.UpstreamHost, roots)
 	if err != nil {
 		return err
 	}
@@ -192,7 +201,7 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 	server := &http.Server{
 		MaxHeaderBytes:    limits.MaxHeaderBytes,
 		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       30 * time.Second,
+		IdleTimeout:       3 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 			gate.handleRequest(w, request, downstream, value, connectionDecision, allocator, limits, transport)
@@ -206,7 +215,7 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 			MaxConcurrentStreams: uint32(streams), MaxDecoderHeaderTableSize: 4096,
 			MaxEncoderHeaderTableSize: 4096, MaxReadFrameSize: 16 << 10,
 			MaxUploadBufferPerConnection: 256 << 10, MaxUploadBufferPerStream: 64 << 10,
-			IdleTimeout: 30 * time.Second,
+			IdleTimeout: 3 * time.Minute,
 		}
 		h2.ServeConn(downstream, &http2.ServeConnOpts{Context: ctx, BaseConfig: server, Handler: server.Handler})
 		return nil
@@ -223,6 +232,10 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 
 func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http.Request, downstream net.Conn, connection ConnectionContext, connectionDecision domain.ProxyConnectionDecision, allocator *RequestIdentityAllocator, limits domain.RequestGateConfig, transport *gateUpstreamTransport) {
 	gate.counters.intercepted.Add(1)
+	if binding := connectionDecision.InboundTLSBinding; binding.Enabled() && !matchesInboundHost(request.Host, binding.InboundServerName) {
+		writeGateStatus(w, request, http.StatusMisdirectedRequest)
+		return
+	}
 	if request.ProtoMajor != 1 && request.ProtoMajor != 2 || request.ProtoMajor == 1 && request.ProtoMinor != 1 || request.ProtoMajor == 2 && request.ProtoMinor != 0 || request.Method == http.MethodConnect || request.Header.Get("Upgrade") != "" {
 		writeGateStatus(w, request, http.StatusBadRequest)
 		return
@@ -446,7 +459,7 @@ func (gate *HTTP1RequestGate) forwardAllowed(w http.ResponseWriter, inbound *htt
 	result.ReasonCode = "UPSTREAM_RESPONSE_RECEIVED"
 }
 
-func (gate *HTTP1RequestGate) newUpstreamTransport(target netip.AddrPort, secure, http2Upstream bool, hostname string) (*gateUpstreamTransport, error) {
+func (gate *HTTP1RequestGate) newUpstreamTransport(target netip.AddrPort, secure, http2Upstream bool, hostname string, roots *x509.CertPool) (*gateUpstreamTransport, error) {
 	dial := gate.DialContext
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
@@ -463,7 +476,7 @@ func (gate *HTTP1RequestGate) newUpstreamTransport(target netip.AddrPort, secure
 			if http2Upstream {
 				protocols = []string{"h2", "http/1.1"}
 			}
-			return dialTrackedUpstream(ctx, target, hostname, gate.Roots, dial, protocols, &transport.tlsStates)
+			return dialTrackedUpstream(ctx, target, hostname, roots, dial, protocols, &transport.tlsStates)
 		}
 		if http2Upstream {
 			h2, err := http2.ConfigureTransports(transport.Transport)

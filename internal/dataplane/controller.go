@@ -73,6 +73,17 @@ func (c *Controller) CurrentM2CacheOptions() (M2CompileOptions, uint64) {
 	return c.currentM2Options.Clone(), c.currentGeneration
 }
 
+// CurrentActivationSnapshot returns the exact accepted compiler identity for
+// the outer M5 journal. It never recompiles Config with a newer generation.
+func (c *Controller) CurrentActivationSnapshot() (ActivationSnapshot, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.currentSnapshot == nil {
+		return ActivationSnapshot{}, false
+	}
+	return cloneActivationSnapshot(*c.currentSnapshot), true
+}
+
 func NewController(network NetworkStateReconciler, rules RulesetApplier, forwarding ForwardingEnsurer, statePath string) (*Controller, error) {
 	if network == nil || rules == nil || forwarding == nil {
 		return nil, errors.New("dataplane controller requires network, nftables and forwarding adapters")
@@ -441,6 +452,13 @@ func (c *Controller) VerifyActivation(ctx context.Context, snapshot ActivationSn
 		if err := c.ProxyRouting.Verify(ctx); err != nil {
 			return err
 		}
+	}
+	if !snapshot.UsesM3 && !snapshotUsesM4(&snapshot) {
+		// A legacy M1/M2 apply has no inspection table. The stored bundle still
+		// contains the exact M3-OFF recovery script. Require only the tables
+		// that the running M1/M2 generation actually owns.
+		bundle.ExpectedObjects = []string{"inet/ngfw", "inet/ngfw_runtime"}
+		bundle.ProxySchema = ""
 	}
 	verifier, ok := c.rules.(interface {
 		VerifyBundle(context.Context, RulesetBundle) error

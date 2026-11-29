@@ -19,6 +19,7 @@ type Runtime struct {
 	Store             *session.RuntimeStore
 	Source            conntrack.Source
 	Events            *RuntimeEventRing
+	sessionUpdates    *sessionUpdateStore
 	mu                sync.RWMutex
 	program           connectivity.Program
 	generation        uint64
@@ -54,6 +55,8 @@ type Runtime struct {
 	guards            GuardEnforcer
 	resyncInterval    time.Duration
 	inspection        *InspectionRuntime
+	hostAddressSource func() ([]netip.Addr, error)
+	hostAddresses     map[netip.Addr]struct{}
 }
 
 const defaultRuntimeResyncInterval = 30 * time.Second
@@ -80,7 +83,7 @@ func NewRuntime(source conntrack.Source, program connectivity.Program, generatio
 	if queueSize <= 0 {
 		queueSize = session.DefaultRuntimeLimits().MaxEventQueue
 	}
-	return &Runtime{Store: store, Source: source, Events: NewRuntimeEventRing(queueSize), program: program, generation: generation, blocks: map[string]domain.TemporaryBlock{}, revoked: map[string]domain.RuntimeSession{}, maxRevoked: 10000, queue: make(chan conntrack.Event, queueSize), refreshSlots: make(chan struct{}, 4), resyncInterval: defaultRuntimeResyncInterval}
+	return &Runtime{Store: store, Source: source, Events: NewRuntimeEventRing(queueSize), sessionUpdates: newSessionUpdateStore(), program: program, generation: generation, blocks: map[string]domain.TemporaryBlock{}, revoked: map[string]domain.RuntimeSession{}, maxRevoked: 10000, queue: make(chan conntrack.Event, queueSize), refreshSlots: make(chan struct{}, 4), resyncInterval: defaultRuntimeResyncInterval}
 }
 
 // RefreshSessionCounters reads one exact kernel flow for an API query. Kernel
@@ -141,6 +144,11 @@ func (r *Runtime) RefreshPageCounters(ctx context.Context, items []domain.Runtim
 type runtimeSink struct{ r *Runtime }
 
 func (s runtimeSink) TryEnqueue(ev conntrack.Event) bool {
+	if s.r.excludedSessionRecord(ev.Record) {
+		if _, err := s.r.Store.ResolveIdentity(ev.Record.Identity); err != nil {
+			return true
+		}
+	}
 	select {
 	case s.r.queue <- ev:
 		return true
@@ -198,6 +206,7 @@ func (r *Runtime) Start(ctx context.Context) error {
 		cancel()
 		return err
 	}
+	go r.sessionUpdateLoop(runCtx)
 	limits := r.dumpLimits()
 	dumpStarted := time.Now().UTC()
 	seen := make([]domain.ConntrackIdentity, 0)
@@ -277,6 +286,7 @@ func (r *Runtime) periodicResync(ctx context.Context) {
 }
 
 func (r *Runtime) resync(source conntrack.Source, parent context.Context) {
+	r.refreshHostAddresses()
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -453,6 +463,9 @@ func (r *Runtime) consume(ctx context.Context) {
 func (r *Runtime) applyEvent(ev conntrack.Event) {
 	r.applyMu.Lock()
 	defer r.applyMu.Unlock()
+	if r.excludedSessionRecord(ev.Record) && r.Store.ForgetTelemetry(ev.Record.Identity) {
+		return
+	}
 	if ev.Kind == conntrack.EventDestroy {
 		if closed, ok := r.Store.Close(ev.Record.Identity, "conntrack destroy", eventTime(ev.Received)); ok {
 			r.releaseClosedSession(closed, "conntrack destroy")
@@ -483,7 +496,7 @@ func (r *Runtime) releaseClosedSession(value domain.RuntimeSession, reason strin
 		r.guardMu.Unlock()
 	}
 	r.closed.Add(1)
-	r.publish(domain.RuntimeEvent{Kind: domain.EventSessionClosed, SessionID: value.SessionID, Reason: reason})
+	r.publishConnection(value, domain.EventSessionClosed, reason)
 	r.mu.RLock()
 	inspectionRuntime := r.inspection
 	r.mu.RUnlock()
@@ -522,8 +535,17 @@ func eventTime(value time.Time) time.Time {
 }
 
 func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind conntrack.EventKind, publishUpdate bool) {
+	if r.excludedSessionRecord(record) && r.Store.ForgetTelemetry(record.Identity) {
+		return
+	}
+	if r.retireClosingInput(record, now) {
+		return
+	}
 	v, created, changed, err := r.Store.ApplyObserved(record, now)
 	if err != nil {
+		if errors.Is(err, session.ErrTelemetryRetired) {
+			return
+		}
 		if errors.Is(err, session.ErrStaleEvent) {
 			r.trackingDrops.Add(1)
 			return
@@ -538,24 +560,31 @@ func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind connt
 	r.mu.RLock()
 	program := r.program
 	r.mu.RUnlock()
-	if sourceZone, destinationZone := inferSessionZones(program, v); sourceZone != "" || destinationZone != "" {
-		if enriched, enrichErr := r.Store.SetZones(v.SessionID, sourceZone, destinationZone); enrichErr == nil {
+	if sourceZone, destinationZone, connectionType := r.sessionMetadata(program, v); sourceZone != "" || destinationZone != "" {
+		if enriched, enrichErr := r.Store.SetZones(v.SessionID, sourceZone, destinationZone, connectionType); enrichErr == nil {
 			changed = changed || enriched.Revision != v.Revision
 			v = enriched
 		}
 	}
 	if created {
 		r.created.Add(1)
-		r.publish(domain.RuntimeEvent{Kind: domain.EventSessionCreated, SessionID: v.SessionID, Revision: v.Revision})
 	} else if publishUpdate && changed {
 		r.updated.Add(1)
-		r.publish(domain.RuntimeEvent{Kind: domain.EventSessionUpdated, SessionID: v.SessionID, Revision: v.Revision, Reason: string(kind)})
+		// The canonical session is already updated. Counter/state refreshes do
+		// not need a retained notification; clients read the current snapshot.
 	}
 	// A repeated snapshot is observation, not a retry trigger for an
 	// invalidated or unavailable decision. A live event may retry it.
 	if created || changed || v.PolicyGeneration != r.CurrentGeneration() ||
 		publishUpdate && v.CacheState != domain.CacheCached {
 		r.evaluateObserved(v)
+	}
+	if created {
+		// The policy is known only after evaluation. Logging flags control
+		// notifications, not whether the canonical session is created.
+		if current, ok := r.Store.Get(v.SessionID); ok {
+			r.publishConnection(current, domain.EventSessionCreated, "")
+		}
 	}
 	r.mu.RLock()
 	inspectionRuntime := r.inspection
@@ -572,10 +601,7 @@ func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind connt
 func (r *Runtime) evaluateObserved(value domain.RuntimeSession) {
 	if value.SourceZone == connectivity.ZoneLocal || value.DestinationZone == connectivity.ZoneLocal {
 		generation := r.CurrentGeneration()
-		updated, err := r.Store.MarkEvaluationUnavailable(value.SessionID, generation, "local traffic is outside the M2 forward-policy path")
-		if err == nil && updated.Revision != value.Revision {
-			r.publish(domain.RuntimeEvent{Kind: domain.EventDecisionChanged, SessionID: value.SessionID, Generation: generation, Revision: updated.Revision, Reason: updated.DecisionReason})
-		}
+		_, _ = r.Store.MarkEvaluationUnavailable(value.SessionID, generation, "local traffic is outside the M2 forward-policy path")
 		return
 	}
 	if _, err := r.Evaluate(value.SessionID); err != nil && !errors.Is(err, session.ErrSessionMissing) && !errors.Is(err, session.ErrStaleDecision) {
@@ -636,12 +662,14 @@ func (r *Runtime) activateWhileInspectionPaused(program connectivity.Program, ge
 		if current.Revoked {
 			continue
 		}
-		sourceZone, destinationZone := inferSessionZones(program, current)
-		if enriched, enrichErr := r.Store.SetZones(current.SessionID, sourceZone, destinationZone); enrichErr == nil {
+		sourceZone, destinationZone, connectionType := r.sessionMetadata(program, current)
+		if enriched, enrichErr := r.Store.SetZones(current.SessionID, sourceZone, destinationZone, connectionType); enrichErr == nil {
 			current = enriched
 		}
 		if v, err := r.Store.Invalidate(current.SessionID, generation, reason, time.Now().UTC()); err == nil {
-			r.publish(domain.RuntimeEvent{Kind: domain.EventSessionInvalidated, SessionID: current.SessionID, Generation: generation, Revision: v.Revision, Reason: reason})
+			if v.ConnectionType == domain.ConnectionForward {
+				r.publish(domain.RuntimeEvent{Kind: domain.EventSessionInvalidated, SessionID: current.SessionID, Generation: generation, Revision: v.Revision, Reason: reason})
+			}
 			if current.SourceZone == connectivity.ZoneLocal || current.DestinationZone == connectivity.ZoneLocal {
 				r.evaluateObserved(v)
 			}
@@ -710,7 +738,7 @@ func (r *Runtime) evaluate(sessionID string, retry int) (domain.PolicyDecision, 
 		if err != nil {
 			return d, err
 		}
-		r.publish(domain.RuntimeEvent{Kind: domain.EventDecisionChanged, SessionID: sessionID, Generation: generation, Revision: updated.Revision, Reason: d.Reason})
+		r.publishDecision(v, updated)
 		return d, nil
 	}
 	if revoked {
@@ -735,9 +763,7 @@ func (r *Runtime) evaluate(sessionID string, retry int) (domain.PolicyDecision, 
 		}
 		return decision, err
 	}
-	if updated.Revision > 0 {
-		r.publish(domain.RuntimeEvent{Kind: domain.EventDecisionChanged, SessionID: sessionID, Generation: generation, Revision: updated.Revision, Reason: decision.Reason})
-	}
+	r.publishDecision(v, updated)
 	return decision, nil
 }
 

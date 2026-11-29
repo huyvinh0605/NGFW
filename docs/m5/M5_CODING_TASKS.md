@@ -70,7 +70,7 @@ control-packet generation adds python3-scapy only to the test sender VM.
 - **IMPLEMENTATION STEPS:**
   1. Implement no-mutation profile probe and read-only verifier.
   2. Check tool family/hash, no-effect validators, structured status schemas and per-process caps on disposable lab.
-  3. Prove fresh TCP device bind and private Keepalived JSON dump path; check protocol196 reservation.
+  3. Prove fresh TCP device bind and private Keepalived JSON dump path; check protocol200 reservation.
 - **UNIT TESTS:** Verifier script syntax, fixed tool allowlist and temporary-file cleanup checks; Go Probe tests are T04.
 - **INTEGRATION TESTS:** Fake Runner returns truncated/malformed JSON; refuse unsupported capability.
 - **VM TESTS:** A00/A27 capability phase.
@@ -169,7 +169,7 @@ control-packet generation adds python3-scapy only to the test sender VM.
 - **CONTRACTS:** Function cards above; CODE_CONTRACTS types/validation and ARCHITECTURE phase order; compatibility gate always applies.
 - **IMPLEMENTATION STEPS:**
   1. Attach typed RouteMutation to planned route operations; nil hook preserves existing argv/order.
-  2. Guard forward and reverse plans, exact adopt/tag proto196, reject foreign key/link dependency.
+  2. Guard forward and reverse plans, exact adopt/tag proto200, reject foreign key/link dependency.
   3. Add CurrentActivationSnapshot clone accessor without altering controller activation.
 - **UNIT TESTS:** Existing Linux plan/reverse/snapshot tests plus ownership regressions.
 - **INTEGRATION TESTS:** Injected route write failure restores only owned state.
@@ -364,6 +364,12 @@ control-packet generation adds python3-scapy only to the test sender VM.
 
 ### T16 — Observe routed WAN failover and bounded health probes
 
+Implementation checkpoint 2026-11-18: T15/T16 now have standalone adapters and
+native kernel/TCP namespace evidence in [WAN results](../../artifacts/m5-wan-20261118/RESULTS.md).
+The lab uses typed FRR observations. One active ECMP receipt is supported;
+multi-generation replacement/boot recovery and engine status-worker integration
+remain open. This does not mark A10-A13/A23/A24 or either complete task accepted.
+
 - **TITLE / GOAL:** Observe routed WAN failover and bounded health probes. Combine FRR/BFD/FIB/probe data without selecting routes.
 - **WHY:** Avoid reproducing VyOS WAN-LB custom table conflict.
 - **DEPENDENCIES:** T12, T13, T15.
@@ -405,6 +411,11 @@ control-packet generation adds python3-scapy only to the test sender VM.
 
 ### T18 — Render HAProxy delivery, algorithms and TLS
 
+Implementation checkpoint 17-18/11/2026: standalone renderer/backend, private PEM/CA
+artifacts and native 2.8.30 namespace proof are implemented. See
+[evidence](../../artifacts/m5-haproxy-20261117/RESULTS.md). A14-A17 on the complete
+appliance remain pending; this checkpoint is not whole-task acceptance.
+
 - **TITLE / GOAL:** Render HAProxy delivery, algorithms and TLS. Implement bounded service/backend model with verified TLS.
 - **WHY:** Use mature delivery engine while keeping policy in SENTINEL.
 - **DEPENDENCIES:** T03, T04, T17.
@@ -424,6 +435,12 @@ control-packet generation adds python3-scapy only to the test sender VM.
 - **RISKS:** R08/R09.
 
 ### T19 — Apply and observe HAProxy lifecycle
+
+Implementation checkpoint 17-18/11/2026: adapter lifecycle, journal/closed-guard
+authorization, new-worker verification, compensation and bounded JSON observation
+are implemented. Native dedicated-UID reload/drain and delivery proof is available
+in the T18 evidence above. Installed systemd, coordinator composition and the
+complete A21 injected-failure matrix remain pending.
 
 - **TITLE / GOAL:** Apply and observe HAProxy lifecycle. Implement bounded reload/drain/verification and JSON status.
 - **WHY:** Reload success needs worker/listener evidence, not just exit0.
@@ -465,6 +482,19 @@ control-packet generation adds python3-scapy only to the test sender VM.
 
 ### T21 — Apply and observe Keepalived role/VIPs
 
+Implementation checkpoint 2026-11-18: standalone lifecycle and protected fresh
+JSON source implemented; [native evidence](../../artifacts/m5-ha-lifecycle-20261118/RESULTS.md)
+passes 20 checks, including a NET_ADMIN-only observer. A later
+[FIFO/cache checkpoint](../../artifacts/m5-ha-monitor-20261118/RESULTS.md) adds
+an explicit generation-bound monitor with 20 native checks. Installed unit/dump
+mapping, worker assembly and paired-node acceptance remain pending. Actual
+new files include `backend.go`, `publication.go`, `runtime.go`, `runtime_linux.go`
+and `runtime_other.go`, with focused unit/native tests. The existing JSON decoder
+now also carries the bounded `track_script` list for generation verification.
+Worker files are `monitor.go`, `events.go`, `events_linux.go`, `events_other.go`
+and their unit/native tests. Status reads are cache-only; ordinary notifications
+and refreshes never enter RuntimeStore/global event buffers.
+
 - **TITLE / GOAL:** Apply and observe Keepalived role/VIPs. Add reload/status/FIFO snapshot reconciliation.
 - **WHY:** Role is legitimate runtime state and cannot be reconciled to always-MASTER.
 - **DEPENDENCIES:** T20.
@@ -484,6 +514,8 @@ control-packet generation adds python3-scapy only to the test sender VM.
 - **RISKS:** R04/R14.
 
 ### T22 — Expose optional IPC and read-only API status
+
+- **IMPLEMENTATION CHECKPOINT (2026-11-18):** Cached reads, typed optional IPC and authenticated API are implemented. Config negotiation now checks schema/features, explicit190s capability and socket identity; only commit/rollback extend to190s IPC/200s HTTP/205s frontend. HTTP deadline failure is audited and aborts before mutation. Lost-response/Running/same-ID behavior and old-engine compatibility are tested locally. Helpers additionally include `internal/domain/network_services_mutation.go`, `internal/engineipc/config_mutation.go`, `internal/management/config_mutation.go` and their tests. Current source has Windows tests and Linux cross-build, not Linux/VM/race acceptance; T08/T25 and live A01/A25/A27 remain pending. The real engine still refuses unassembled M5 activation. [Latest evidence](../../artifacts/m5-config-negotiation-20261118/RESULTS.md) · [read-cache checkpoint](../../artifacts/m5-status-read-20261118/RESULTS.md).
 
 - **TITLE / GOAL:** Expose optional IPC and read-only API status. Carry M5 capabilities/status without privileged API behavior.
 - **WHY:** Existing IPC v3 and request budget need a narrow extension.
@@ -506,6 +538,7 @@ control-packet generation adds python3-scapy only to the test sender VM.
 
 ### T23 — Add lossless typed Candidate editor
 
+- **IMPLEMENTATION CHECKPOINT (2026-11-19):** Implemented schema1 forms and typed models for routing/policy/OSPF/BGP/BFD, WAN, HAProxy/TLS and VRRP. Added `networkServices/schema.ts`, `model.ts`, `Page.tsx` and capability GET in `api.ts`; the status GET/poller remains T24. The existing Candidate flow now reports a failed post-save config read instead of discarding the draft. Known malformed structures fail loading, unknown fields/future schemas survive old editors and are read-only in this editor. Capability reads are bounded/cancelled; support is rechecked before save. Single-flight actions, input bounds/refs, observed Candidate conflicts and server path errors are tested; this is not a server-side atomic CAS for concurrent admins. Shared fixture `internal/config/testdata/m5-editor.json` passes Go strict decode/pure validators and frontend round-trip tests. Windows tests/build and static Chrome fixture visuals are recorded in [evidence](../../artifacts/m5-editor-20261119/RESULTS.md). No VM deployment/live A01/A17/A25 acceptance in this checkpoint; the engine activation boundary remains unchanged.
 - **TITLE / GOAL:** Add lossless typed Candidate editor. Expose selected feature subset in existing management workflow.
 - **WHY:** Operators should not need raw JSON for every new object.
 - **DEPENDENCIES:** T03, T22.

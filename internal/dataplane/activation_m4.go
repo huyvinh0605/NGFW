@@ -65,6 +65,23 @@ func renderM4RuntimeGuards(value domain.Config, enabled bool) string {
 	return out.String()
 }
 
+// PreflightSnapshot binds M4's immutable installed artifact identity before an
+// outer routing WAL is written. It performs the existing read-only routing and
+// proxy handshake, without applying network/nft changes. The caller retires the
+// gate preparation on abort/finalization, just as in the legacy activation.
+func (c *Controller) PreflightSnapshot(ctx context.Context, target ActivationSnapshot) (ActivationSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	target = cloneActivationSnapshot(target)
+	if _, err := CompileActivationSnapshot(target); err != nil {
+		return ActivationSnapshot{}, err
+	}
+	if err := c.prepareM4(ctx, &target); err != nil {
+		return ActivationSnapshot{}, err
+	}
+	return target, nil
+}
+
 func (c *Controller) prepareM4(ctx context.Context, target *ActivationSnapshot) error {
 	if !snapshotUsesM4(target) {
 		return nil

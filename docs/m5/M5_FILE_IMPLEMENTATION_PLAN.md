@@ -6,6 +6,15 @@ and scope gates in [CODING_TASKS](M5_CODING_TASKS.md) control when a row is touc
 No production file is scheduled for deletion. Optional IPVS rows are excluded
 from the core change set. Future VRF/PBR/conntrackd have no core implementation files.
 
+2026-11-17 T02a checkpoint: `internal/domain/routing.go`, `routing_policy.go`
+and `routing_test.go` now exist as standalone, unused domain models. This does
+not make the proposed full T02 or any adapter operational. Added callable
+`domain.CloneRoutingConfig(*RoutingConfig) *RoutingConfig` performs a pure deep
+clone for F01's routing branch; it preserves nil/empty slices and optional
+false/zero values, performs no validation/defaulting/IO, and is tested in
+`routing_test.go`. Private helpers stay within the domain layer. Root Config,
+strict subtree decoding, cloneConfig and existing activation remain unchanged.
+
 ## Normative reading rules
 
 Each file card supplies all required fields. Function IDs refer to the complete
@@ -2304,7 +2313,7 @@ pure/bounded memory operations or existing framework entry points.
 - **FUNCTION / SIGNATURE:** `func (g *Guard) PreparePlan(ctx context.Context, previous, desired domain.Config, ops []dataplane.NetworkOperation) ([]dataplane.NetworkOperation,error)`.
 - **FILE:** `internal/networkservices/ownership/guard.go`.
 - **RESPONSIBILITY:** Protect route keys and link dependencies; authorize exact old-static adoption.
-- **INPUT:** Previous/desired config + typed operation metadata. **OUTPUT:** Deep-owned permitted operations with proto196/exact delete qualifiers.
+- **INPUT:** Previous/desired config + typed operation metadata. **OUTPUT:** Deep-owned permitted operations with proto200/exact delete qualifiers.
 - **PRECONDITIONS:** FRR union reservations already verified for an active routing transaction.
 - **VALIDATION:** Exact key/provenance/manifest; foreign collision rejected; referenced link deletion rejected.
 - **SIDE EFFECTS:** Read kernel; no live changes in this method.
@@ -2589,10 +2598,10 @@ pure/bounded memory operations or existing framework entry points.
 
 ### F35 — PROPOSED NEW
 
-- **FUNCTION / SIGNATURE:** `func (l *SysctlLease) Apply(ctx context.Context, cfg domain.WANMultiLinkConfig, interfaces InterfaceIndex) (LeaseReceipt,error); func (l *SysctlLease) Restore(ctx context.Context, r LeaseReceipt) error`.
-- **FILE:** `internal/wan/lease_linux.go`.
+- **FUNCTION / SIGNATURE:** `func (l *SysctlLease) Prepare(context.Context, domain.Config, networkservices.Generation) (LeaseReceipt,error); func (l *SysctlLease) Apply(context.Context, LeaseReceipt) error; func (l *SysctlLease) Verify(context.Context, LeaseReceipt) error; func (l *SysctlLease) Restore(context.Context, LeaseReceipt) error; func (l *SysctlLease) Recover(context.Context) error`.
+- **FILE:** `internal/wan/lease.go`; fixed procfs access in `lease_linux.go`, unsupported counterpart in `lease_other.go`.
 - **RESPONSIBILITY:** Lease only ECMP hash and participating-interface rp_filter.
-- **INPUT:** Typed WAN config; exact previous values from WAL. **OUTPUT:** Receipt/value readback.
+- **INPUT:** Detached validated Config and target generation; exact previous values/link identity from the adapter WAL. **OUTPUT:** Receipt/value readback. Separate Prepare/Apply prevents an unjournaled observation/write gap. Outer activation composition remains pending.
 - **PRECONDITIONS:** No MGMT scope; WAL written first.
 - **VALIDATION:** Only allowlisted sysctl keys; preserve observed operator drift.
 - **SIDE EFFECTS:** Scoped sysctl write/readback.
@@ -2747,21 +2756,21 @@ pure/bounded memory operations or existing framework entry points.
 - **CONCURRENCY NOTES:** One short process, no child/goroutines left.
 - **UNIT TESTS:** TestHealthCommandRejectsUnsafeRecord. **INTEGRATION TESTS:** A19/A27 in M5_ACCEPTANCE_MATRIX.
 
-### F45 — PROPOSED NEW
+### F45 — IMPLEMENTED_ADAPTER_AND_MONITOR, appliance assembly pending
 
-- **FUNCTION / SIGNATURE:** `func ReadState(ctx context.Context, src StateSource) (domain.HAStatus,error); func DecodeEvent(line []byte) (VRRPTransition,error)`.
-- **FILE:** `internal/ha/keepalived/status.go`.
+- **FUNCTION / SIGNATURE:** `func NewMonitor(MonitorOptions) (*Monitor,error)`; `(*Monitor).Configure(domain.Config, ns.Generation) error`; `Run(context.Context) error`; `Status(context.Context) (domain.HAStatus,error)`; `Invalidate(ns.Generation)`; `Close()`; `DecodeEvent([]byte) (VRRPTransition,error)`.
+- **FILE:** `internal/ha/keepalived/status.go`, `runtime.go`, `runtime_linux.go`, `monitor.go`, `events.go`, `events_linux.go`, `events_other.go`.
 - **RESPONSIBILITY:** Combine validated FIFO transitions with fresh JSON v2 role snapshot and kernel VIP presence.
 - **INPUT:** Protected FIFO/JSON/PID signal provider. **OUTPUT:** State UNKNOWN on insufficient proof, last transition optional.
 - **PRECONDITIONS:** Dedicated VRRP unit source; no checker cross-talk.
 - **VALIDATION:** FIFO exact grammar; max4KiB event; allowlisted IDs/states; fresh JSON/correct owner.
 - **SIDE EFFECTS:** Read; request allowed JSON snapshot signal.
 - **ERROR CONDITIONS:** Malformed/stale/unit unavailable/PID changed.
-- **CALLS:** ServiceManager; bounded JSON parser; NetlinkObserver. **CALLED BY:** KeepalivedBackend.Status/Verify; transition worker.
+- **CALLS:** Monitor calls read-only Backend.Status and Running-authority callback; runtime calls ServiceManager, bounded JSON parser and kernel observer. **CALLED BY:** Explicit engine worker assembly; cached status readers. Backend Verify uses fresh runtime, not the cache.
 - **ROLLBACK BEHAVIOR:** Never force MASTER based on observer.
 - **TIMEOUT/CANCELLATION:** 3s snapshot; event worker ctx stops.
-- **CONCURRENCY NOTES:** FIFO drain one goroutine, immutable state cache; loss forces fresh JSON.
-- **UNIT TESTS:** TestKeepalivedFIFOAndSnapshotResync. **INTEGRATION TESTS:** A18/A19/A22/A26 in M5_ACCEPTANCE_MATRIX.
+- **CONCURRENCY NOTES:** One bounded FIFO drainer, one serial refresher, immutable bounded cache and one wake-up slot; loss forces fresh JSON. No retained event history. Old generation cancelled and late result rejected; authority checked around IO.
+- **UNIT TESTS:** `monitor_test.go`, `events_test.go`, runtime/backend tests. **NATIVE LAB:** `TestNativeKeepalivedMonitor`, [20-check evidence](../../artifacts/m5-ha-monitor-20261118/RESULTS.md). **APPLIANCE TESTS:** A18/A19/A22/A26 remain open.
 
 ### F46 — PROPOSED NEW
 
@@ -2781,6 +2790,13 @@ pure/bounded memory operations or existing framework entry points.
 
 ### F47 — PROPOSED NEW
 
+**IMPLEMENTED READ SURFACE (2026-11-18):** Optional `NetworkServicesRuntimeReader`
+delegates to `networkservices/status.Runtime`, never a daemon/coordinator probe.
+Missing assembly returns M5_CAPABILITY_UNSUPPORTED. Cache helpers live in
+`internal/networkservices/status/{cache.go,runtime.go,cache_test.go}` and shared
+query/response validation in `internal/domain/network_services_query{,_test}.go`.
+The serving engine has not installed this reader yet; F47 does not enable commit.
+
 - **FUNCTION / SIGNATURE:** `func (s *RuntimeServiceAdapter) NetworkServicesCapabilities(ctx context.Context) (domain.NetworkServicesCapabilities,error); func (s *RuntimeServiceAdapter) NetworkServicesStatus(ctx context.Context, q domain.NetworkStatusQuery) (domain.NetworkStatusPage,error)`.
 - **FILE:** `internal/engine/network_services_runtime.go`.
 - **RESPONSIBILITY:** Expose engine-owned immutable status/capabilities.
@@ -2796,6 +2812,16 @@ pure/bounded memory operations or existing framework entry points.
 - **UNIT TESTS:** TestNetworkServicesStatusDoesNotExecuteTools. **INTEGRATION TESTS:** A25/A27 in M5_ACCEPTANCE_MATRIX.
 
 ### F48 — PROPOSED NEW
+
+**IMPLEMENTED READ SURFACE (2026-11-18):** Optional v3 calls and successful
+capability cache, maximum2s, detached values and endpoint path/inode checks.
+Failure/expiry/socket replacement requires a fresh read. Schema/typed response
+bounds are checked on both IPC sides. Old engines return explicit unsupported;
+capabilities do not bypass the existing nonnil M5 commit gate. Config negotiation
+now requires an explicit190s capability plus schema/features, binds the endpoint
+identity around dialing and is independently checked by the server. The actual
+engine activation assembly remains pending. Tests: `TestM5IPCReadOnlyPages`,
+`TestM5IPCBoundsAndCache`, `TestM5IPCLegacyServerUnknownOperationIsUnsupported`.
 
 - **FUNCTION / SIGNATURE:** `func (c *RuntimeClient) NetworkServicesCapabilities(ctx context.Context) (domain.NetworkServicesCapabilities,error); func (c *RuntimeClient) NetworkServicesStatus(ctx context.Context,q domain.NetworkStatusQuery) (domain.NetworkStatusPage,error)`.
 - **FILE:** `internal/engineipc/network_services.go`.
@@ -2813,6 +2839,15 @@ pure/bounded memory operations or existing framework entry points.
 
 ### F49 — MODIFY EXISTING
 
+**IMPLEMENTED TRANSPORT (2026-11-18):** Two read operations and typed errors
+are registered. Client cancellation now closes an already connected request,
+instead of waiting for its socket timeout. Envelope/version/pending/byte limits
+remain unchanged. Commit/rollback negotiate190s only with explicit capability;
+other operations/read-only/legacy engines preserve their existing budgets.
+`config_mutation.go` holds negotiation/endpoint validation helpers. The real
+RuntimeServiceAdapter still refuses unassembled M5. Current verification is
+Windows plus Linux cross-build, not a serving-VM or Linux runtime acceptance.
+
 - **FUNCTION / SIGNATURE:** `func (s *RuntimeServer) dispatch(ctx context.Context, request runtimeRequest) (json.RawMessage,error); func (s *RuntimeServer) handle(parent context.Context, connection net.Conn); func (c *RuntimeClient) call(ctx context.Context, operation string, value any, out any, mutation bool) error; func (c *RuntimeClient) CommitConfig(ctx context.Context, config domain.Config, expected uint64, author, comment, operationID string) (domain.ConfigVersion,error)`.
 - **FILE:** `internal/engineipc/runtime.go`.
 - **RESPONSIBILITY:** Register optional methods; reject M5 against old engine; negotiate extended config-only deadline.
@@ -2829,6 +2864,11 @@ pure/bounded memory operations or existing framework entry points.
 
 ### F50 — PROPOSED NEW
 
+**IMPLEMENTED READ SURFACE (2026-11-18):** Existing auth protects both GET paths;
+strict query names/duplicates/limits and typed response validation. Errors are
+sanitized; cursor expiry409, capacity429, query400, unavailable503. Real HTTP
+through Unix IPC plus authenticated viewer tests in `TestM5HTTPThroughIPC`.
+
 - **FUNCTION / SIGNATURE:** `func (a *API) networkServicesCapabilities(w http.ResponseWriter,r *http.Request); func (a *API) networkServicesStatus(w http.ResponseWriter,r *http.Request)`.
 - **FILE:** `internal/management/network_services.go`.
 - **RESPONSIBILITY:** Authenticated read-only management views.
@@ -2844,6 +2884,13 @@ pure/bounded memory operations or existing framework entry points.
 - **UNIT TESTS:** TestM5StatusAuthAndBounds. **INTEGRATION TESTS:** A25/A27 in M5_ACCEPTANCE_MATRIX.
 
 ### F51 — MODIFY EXISTING
+
+**IMPLEMENTED TRANSPORT (2026-11-18):** Status/capability paths use runtime-read
+authentication. Commit/rollback extend HTTP write deadline to200s only after
+validated engine capability; unsupported writers fail and audit before mutation.
+Frontend `api.ts` uses205s for negotiated config requests; other requests keep
+their defaults. `config_mutation.go` and corresponding unit/wire tests own the
+HTTP helper. Real engine assembly and VM acceptance remain pending.
 
 - **FUNCTION / SIGNATURE:** `func (a *API) Handler() http.Handler; func (a *API) commit(w http.ResponseWriter,r *http.Request); func (a *API) rollback(w http.ResponseWriter,r *http.Request)`.
 - **FILE:** `internal/management/api.go`.
@@ -2893,7 +2940,8 @@ pure/bounded memory operations or existing framework entry points.
 
 ### F54 — PROPOSED NEW
 
-- **FUNCTION / SIGNATURE:** `export async function fetchNetworkServicesStatus(query: NetworkStatusQuery, signal?: AbortSignal): Promise<NetworkStatusPage>; export async function fetchNetworkServicesCapabilities(signal?: AbortSignal): Promise<NetworkServicesCapabilities>`.
+- **FUNCTION / SIGNATURE:** `export async function fetchNetworkServicesStatus(query: NetworkStatusQuery, signal?: AbortSignal): Promise<NetworkStatusPage>; export async function fetchNetworkServicesCapabilities(token: string, signal?: AbortSignal): Promise<NetworkServicesCapabilities>`.
+- **CHECKPOINT 2026-11-19:** Capability GET is implemented with an explicit token argument to fence session changes, 2s timeout and strict bounded DTO validation. Status GET/query/pagination remains T24.
 - **FILE:** `web/src/networkServices/api.ts`.
 - **RESPONSIBILITY:** Typed bounded GET wrappers.
 - **INPUT:** Query/signal. **OUTPUT:** Validated API DTO.
@@ -2909,6 +2957,7 @@ pure/bounded memory operations or existing framework entry points.
 
 ### F55 — PROPOSED NEW
 
+- **CHECKPOINT 2026-11-19:** Implemented `Editor.tsx` with controlled whole-Candidate patches, `types.ts`/`schema.ts`/`model.ts` and `Page.tsx` orchestration. Capability GET lives in `api.ts`; no operational status polling yet. Shared Go/frontend wire fixture and component tests cover nil/zero/false preservation, reference/bound failures, capability removal, cancellation, drafts/conflicts and existing activation workflow. [Evidence](../../artifacts/m5-editor-20261119/RESULTS.md). Live UI acceptance remains pending.
 - **FUNCTION / SIGNATURE:** `export function NetworkServicesEditor(props: NetworkServicesEditorProps): JSX.Element`.
 - **FILE:** `web/src/networkServices/Editor.tsx`.
 - **RESPONSIBILITY:** Typed Candidate editor with routing/OSPF/BGP/BFD, WAN, LB/TLS/backend and HA tabs.

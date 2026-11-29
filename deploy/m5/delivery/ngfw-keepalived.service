@@ -1,0 +1,25 @@
+[Unit]
+Description=SENTINEL M5 Keepalived VRRP
+After=network-online.target
+StartLimitIntervalSec=30s
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+Environment=TMPDIR=/run/ngfw-m5/keepalived/dump
+ExecStart=/usr/sbin/keepalived --dont-fork --dont-respawn --log-console -P -f /run/ngfw-m5/keepalived/keepalived.conf -p /run/ngfw-m5/keepalived/master.pid -r /run/ngfw-m5/keepalived/vrrp.pid
+ExecReload=/usr/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2s
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID
+AmbientCapabilities=CAP_SETUID CAP_SETGID
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+PrivateTmp=true
+ReadWritePaths=/run/ngfw-m5/keepalived

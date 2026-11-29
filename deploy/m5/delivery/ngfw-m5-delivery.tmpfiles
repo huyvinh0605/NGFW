@@ -1,0 +1,8 @@
+d /run/ngfw-m5 0755 root root -
+d /run/ngfw-m5/haproxy 0750 ngfw-haproxy ngfw-haproxy -
+d /run/ngfw-m5/keepalived 0700 root root -
+d /run/ngfw-m5/keepalived-preflight 0700 root root 1h
+d /run/ngfw-m5/keepalived/dump 0700 root root -
+f /run/ngfw-m5/keepalived/dump/keepalived.json 0600 root root -
+d /etc/ngfw/network-services/active/haproxy 0750 root ngfw-haproxy -
+d /etc/ngfw/network-services/active/haproxy/secrets 0750 root ngfw-haproxy -

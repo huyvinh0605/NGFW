@@ -1,0 +1,21 @@
+[Unit]
+Description=SENTINEL M5 Keepalived native configuration check
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/bin/sh -ec '/usr/sbin/keepalived --config-test -P -f "$1" >/tmp/diagnostics 2>&1 && test ! -s /tmp/diagnostics' sh /run/ngfw-m5/keepalived-preflight/%i
+TimeoutStartSec=7s
+LimitFSIZE=65536
+TasksMax=16
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID
+AmbientCapabilities=CAP_SETUID CAP_SETGID
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+PrivateTmp=true

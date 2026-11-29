@@ -9,10 +9,10 @@ NGFW with absent M5 config must not start extra daemons.
 
 | Component | Initial version family / authoritative source | Package/runtime role | Mandatory capability proof before enablement |
 |---|---|---|---|
-| FRR | Ubuntu FRR 8.4.4 family; [upstream 8.4 reload](https://docs.frrouting.org/en/stable-8.4/frr-reload.html) | `frr`, `frr-pythontools`, Python3; zebra, ospfd, bgpd, bfdd, watchfrr | integrated config; dry syntax `vtysh -C -f`; bounded reload; JSON commands used by status; generated zebra filters protect static prefixes; proto196 routes visible to filtered redistribution |
+| FRR | Ubuntu FRR 8.4.4 family; [upstream 8.4 reload](https://docs.frrouting.org/en/stable-8.4/frr-reload.html) | `frr`, `frr-pythontools`, Python3; zebra, ospfd, bgpd, bfdd, watchfrr | integrated config; dry syntax `vtysh -C -f`; bounded reload; JSON commands used by status; generated zebra filters protect static prefixes; proto200 routes visible to filtered redistribution |
 | HAProxy | 2.8 LTS family; [management](https://docs.haproxy.org/2.8/management.html) | `haproxy`; dedicated master/worker unit | `-c`; master-worker USR2; JSON schema/info/stats; verified backend TLS; socket file permissions |
 | Keepalived | 2.2.8 family; [tagged manual](https://raw.githubusercontent.com/acassen/keepalived/v2.2.8/doc/man/man8/keepalived.8.in) | `keepalived`; VRRP-only unit; optional separate checker unit | nonzero syntax statuses; unicast VRRPv3; structured FIFO and JSON v2; protected JSON dump mount; executable health helper under unprivileged account |
-| Kernel/iproute2/nftables | Distribution kernel and `iproute2`, `nftables`; record exact revisions | Existing M1 dependencies plus netlink observation/ECMP | IPv4 forwarding; reserved protocol196 unused; stable required netlink fields; scoped nft guards; fresh socket device bind under engine sandbox |
+| Kernel/iproute2/nftables | Distribution kernel and `iproute2`, `nftables`; record exact revisions | Existing M1 dependencies plus netlink observation/ECMP | IPv4 forwarding; reserved protocol200 unused; stable required netlink fields; scoped nft guards; fresh socket device bind under engine sandbox |
 | Existing Go deps | `go.mod`: Go1.22, netlink1.7.2, conntrack0.5.1, netfilter0.5.2 | Reuse netlink observer and Go stdlib exec/net/json/crypto | No new library for routing protocol logic. Promote already transitive x/sys only if direct setsockopt use needs it; update go.mod/go.sum only then and document why |
 | Optional IPVS | Kernel IPVS modules + Keepalived checker | NAT virtual servers only | IPVS_GENERIC_NETLINK family and required attrs; rr/wrr/lc/sh modules; observer conformance; no competing ipvsadm writer |
 | Future conntrackd | conntrack-tools; [manual](https://conntrack-tools.netfilter.org/manual.html) | None installed/started for core | Dedicated future sync/import/epoch design and acceptance required |
@@ -46,7 +46,8 @@ The installer never downloads from an unpinned third-party shell URL.
 | `/run/ngfw-m5/haproxy/` | ngfw-lb:ngfw-lb 0750 | master/admin socket 0660; only dedicated service group plus engine membership, workers use fixed generated config |
 | `/run/ngfw-m5/keepalived/` | root:ngfw-ha 0750 | notify FIFO root:ngfw-ha 0600; root engine reads structured events |
 | `/run/ngfw-m5/keepalived/dump/` | root:root 0700; JSON0600 | Private service mount of build temporary dump location |
-| `/run/ngfw-m5/readiness.json` | root:ngfw-ha 0640 | Atomic bootID/generation/expiry/dependency result; only engine writes |
+| `/run/ngfw-m5/ha-ready.json` | root:ngfw-ha 0640 | Atomic bootID/generation/expiry/dependency result; only engine writes |
+| `/usr/libexec/ngfw/ngfw-ha-health` | root:root 0755, traversable protected parent directories | Fixed helper, pinned hash in Keepalived profile; no Candidate script path |
 | `/var/log/ngfw/network-services/` | root:root 0700 | Sanitized structured operational records; not raw credential-bearing daemon configs |
 
 ArtifactStore writes temp in the destination filesystem, fsyncs contents, renames,
@@ -60,12 +61,23 @@ control, never general evidence archives.
 The Keepalived profile maps its build-defined JSON temporary directory to the
 protected dump directory with a systemd `BindPaths=host:service` mount. Determine
 the exact path from the pinned package before generating the drop-in. Engine uses
-the host path and systemd PID-safe signal; it never enters the mount namespace.
+the host path and a pidfd pinned to the fixed unit's systemd MainPID/cgroup v2;
+it never enters the mount namespace. The unit runs under the same root UID as
+the engine; the signal needs no added CAP_KILL or SYS_PTRACE. Missing pidfd/cgroup
+support rejects this profile. Do not read `/proc/PID/exe` to identify a daemon
+whose permitted capset is broader than the engine's; use unit/cgroup/pidfd identity
+and the separately verified installed binary/unit manifest.
 Require `json_version 2`, safe non-symlink regular file, root owner, new timestamp
 after signal, and complete valid JSON. Precreating a file is insufficient alone:
 test whether that package truncates or renames it. A stale/partial dump returns
 UNKNOWN. If a confined writable mount cannot work, block this profile, not use a
 shared world-writable `/tmp/keepalived.json`.
+
+The 18/11 lifecycle lab verified this reader with NET_ADMIN as the sole
+effective/permitted/bounding/ambient capability, including the actual signal and
+fresh JSON read. It used a process service shim and explicit lab TMPDIR. This
+does not replace the installed systemd ControlGroup, exact dump bind mapping,
+root-private directory/descriptor or sandbox proof required before assembly.
 
 ## Service identities, privileges and lifecycle
 
@@ -74,7 +86,7 @@ shared world-writable `/tmp/keepalived.json`.
 | Existing ngfw-api | ngfw:ngfw | Empty, remains unchanged | No new M5 secret/tool socket access; read-only status over engine IPC |
 | Existing ngfw-engine | root:ngfw, supplementary frr/frrvty/ngfw-lb/ngfw-ha in the installed M5 profile only | **NET_ADMIN only**, preserve current NoNewPrivileges | New narrowly scoped write paths listed above; no SYS_ADMIN/NET_RAW. systemd service control over local bus is a privileged root operation even without additional capabilities |
 | FRR vendor unit with NGFW drop-in | supervisor root; routing daemons drop to frr:frr, vty group frrvty | Reference bound for supervisor: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID, SETPCAP, NET_ADMIN, NET_RAW, NET_BIND_SERVICE, **SYS_ADMIN**; only daemon-requested subset survives privilege drop | Dedicated appliance; no netns/VRF features enabled, no remote VTY; ProtectHome, PrivateTmp, NoNewPrivileges, allowed write dirs only. Verify actual permitted/effective sets per daemon; remove demonstrably unused supervisor caps after package validation |
-| ngfw-haproxy | ngfw-lb:ngfw-lb | NET_BIND_SERVICE only for ports<1024; empty bound is valid for high-port-only profile | Start directly as this user, no daemon user/group/chroot directives requiring elevation; master-worker foreground, NoNewPrivileges, RestrictAddressFamilies AF_UNIX/INET/INET6; secrets read-only |
+| ngfw-haproxy | ngfw-lb:ngfw-lb | NET_BIND_SERVICE only for ports<1024; empty bound is valid for high-port-only profile | Start directly as this user, no daemon user/group/chroot directives requiring elevation; master-worker foreground, WorkingDirectory=/run/ngfw-m5/haproxy, NoNewPrivileges, RestrictAddressFamilies AF_UNIX/INET/INET6; secrets read-only |
 | ngfw-keepalived | root:ngfw-ha; fixed script executes as ngfw-ha | NET_ADMIN, NET_RAW, SETUID, SETGID; KILL only if package process supervision test proves required, record exception | VRRP-only, no checker/static_route/static_ipaddress/firewall features; ProtectSystem strict, ProtectHome, NoNewPrivileges, fixed FIFO/dump paths, script_security |
 | ngfw-ha-health helper | invoked as ngfw-ha:ngfw-ha | Empty | Reads readiness record only, checks monotonic age+boot+generation, exits0/1 within500ms; no systemctl/tool/network access |
 | Optional ngfw-ipvs | root:ngfw-ha | NET_ADMIN, NET_RAW, SETUID, SETGID (package-verified) | Checker-only; no VRRP instances, scripts or static route/address directives; private PID/FIFO/dump files |
@@ -149,7 +161,7 @@ actual kernel+systemd behavior. No probe fallback with an unspecified interface.
    path and VM console. T01 determines a supported package profile in disposable
    lab first. No packages are installed by merely validating a Candidate.
 2. Installer checks OS, package signatures, tool paths, service collisions, ports,
-   protocol196 reservation and free disk; creates dedicated users/directories;
+   protocol200 reservation and free disk; creates dedicated users/directories;
    installs units and profile with M5 disabled.
 3. Syntax and permission probes run with no live protocol/listener configuration.
    A00 proves absent M5 starts no daemon and M1–M4 baseline remains valid.

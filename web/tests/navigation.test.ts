@@ -50,3 +50,19 @@ test("popstate restores the page so browser Back returns to Policy", () => {
   assert.deepEqual(current, { page: "policy" });
   unsubscribe();
 });
+
+test("session follow links survive reload and browser history without changing other page routes", () => {
+  const target = fakeNavigation({ page: "sessions" });
+  const entry = pushConsoleNavigation(target, "threats", undefined, "sess-abc");
+  assert.equal(target.location.hash, "#threats?session=sess-abc");
+  assert.deepEqual(readConsoleNavigation(target.location.hash, null), entry);
+  assert.deepEqual(readConsoleNavigation("#sessions?session=sess-abc", null), { page: "sessions" });
+  assert.deepEqual(readConsoleNavigation("#threats?session=%3Cscript%3E", null), { page: "threats" });
+});
+
+test("M5 editor and its advanced JSON origin survive browser history", () => {
+  const target = fakeNavigation({ page: "network-services" });
+  const entry = pushConsoleNavigation(target, "configuration", "network-services");
+  assert.deepEqual(readConsoleNavigation(target.location.hash, target.history.state), entry);
+  assert.deepEqual(readConsoleNavigation("#network-services", null), { page: "network-services" });
+});

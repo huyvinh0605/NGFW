@@ -55,9 +55,18 @@ func ValidateRequestGate(c domain.Config) []string {
 	check("leaf_cache_ttl_seconds", g.LeafCacheTTLSeconds, 60, 24*60*60)
 
 	profiles := make(map[string]domain.SecurityProfile, len(c.Profiles))
+	inbound := make(map[domain.InboundTLSBinding]struct{})
 	for _, profile := range c.Profiles {
 		profiles[profile.ID] = profile
 		gate := profile.RequestGate
+		if gate != nil && gate.InboundTLSBinding.Enabled() {
+			if err := ValidateInboundTLSBinding(gate.InboundTLSBinding); err != nil {
+				errs = append(errs, fmt.Sprintf("profile %s request_gate: %v", profile.ID, err))
+			}
+			if !gate.Enabled || gate.FailMode != domain.GateFailClose || profile.TLSMode != domain.TLSDecrypt {
+				errs = append(errs, fmt.Sprintf("profile %s inbound TLS requires enabled Request Gate, DECRYPT and fail_mode CLOSE", profile.ID))
+			}
+		}
 		if gate == nil || !gate.Enabled {
 			continue
 		}
@@ -88,6 +97,22 @@ func ValidateRequestGate(c domain.Config) []string {
 		if !hasRequestGateTCPService(policy.Services) {
 			errs = append(errs, fmt.Sprintf("policy %s request gate requires a TCP service or an empty service list", policy.ID))
 		}
+		if binding := profile.RequestGate.InboundTLSBinding; binding.Enabled() {
+			inbound[binding] = struct{}{}
+			if len(policy.SourceZones) == 0 || len(policy.DestinationZones) == 0 || len(policy.Services) == 0 {
+				errs = append(errs, fmt.Sprintf("policy %s inbound TLS requires explicit source zones, destination zones and TLS TCP services", policy.ID))
+			}
+			for _, raw := range policy.Services {
+				selector, err := domain.ParseServiceSelector(raw)
+				if err != nil || selector.Protocol != "tcp" || selector.First <= 80 && selector.Last >= 80 {
+					errs = append(errs, fmt.Sprintf("policy %s inbound TLS requires TLS TCP services (excluding port 80)", policy.ID))
+					break
+				}
+			}
+		}
+	}
+	if len(inbound) > MaxInboundTLSBindings {
+		errs = append(errs, fmt.Sprintf("request_gate exceeds %d active inbound TLS bindings", MaxInboundTLSBindings))
 	}
 	if len(c.TLSExclusions) > 1024 {
 		errs = append(errs, "tls_exclusions exceeds 1024 entries")
@@ -129,6 +154,29 @@ func ValidateRequestGate(c domain.Config) []string {
 	}
 	errs = append(errs, TLSExclusionSemanticErrors(c)...)
 	return errs
+}
+
+const MaxInboundTLSBindings = 16
+
+func ValidateInboundTLSBinding(b domain.InboundTLSBinding) error {
+	if err := domain.ValidateIdentifier(b.InboundCertificateRef); err != nil {
+		return fmt.Errorf("inbound_certificate_ref must be an artifact identifier")
+	}
+	if b.UpstreamCARef != "" && domain.ValidateIdentifier(b.UpstreamCARef) != nil {
+		return fmt.Errorf("upstream_ca_ref must be an artifact identifier")
+	}
+	check := func(name string) bool {
+		canonical, err := CanonicalTLSDomain(name)
+		_, ipErr := netip.ParseAddr(name)
+		return err == nil && canonical == name && !strings.HasPrefix(name, "*.") && ipErr != nil
+	}
+	if !check(b.InboundServerName) {
+		return fmt.Errorf("inbound_server_name must be an exact lower-case DNS hostname")
+	}
+	if b.UpstreamServerName != "" && !check(b.UpstreamServerName) {
+		return fmt.Errorf("upstream_server_name must be an exact lower-case DNS hostname")
+	}
+	return nil
 }
 
 func validGatePartialAction(action string) bool {

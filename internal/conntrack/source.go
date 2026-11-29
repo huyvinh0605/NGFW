@@ -109,6 +109,12 @@ type Source interface {
 	Close() error
 }
 
+// DeleteSource removes one exact kernel incarnation, never a tuple-wide flush.
+// Success includes the case where that incarnation is already absent.
+type DeleteSource interface {
+	Delete(context.Context, Identity) error
+}
+
 // ReplyLookupSource resolves the current kernel incarnation independently of
 // asynchronous session events. A proxy has the post-DNAT client tuple, whose
 // reverse is the conntrack reply tuple, including for published services.
@@ -339,6 +345,26 @@ func (f *FakeSource) LookupReply(ctx context.Context, reply domain.Tuple, zone u
 		return Record{}, ErrFlowNotFound
 	}
 	return *found, nil
+}
+
+func (f *FakeSource) Delete(ctx context.Context, id Identity) error {
+	record, err := f.Get(ctx, id)
+	if errors.Is(err, ErrFlowNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.closed {
+		return ErrSourceClosed
+	}
+	delete(f.records, record.Identity)
+	return nil
 }
 
 func (f *FakeSource) Close() error {

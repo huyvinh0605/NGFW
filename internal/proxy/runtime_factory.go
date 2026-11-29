@@ -28,6 +28,7 @@ type RuntimeBuilder struct {
 	ListenHost                         string
 	CACertPath, CAKeyPath              string
 	UpstreamCAPath                     string
+	InboundTLSRoot                     string
 	SuricataBinary, SuricataConfigPath string
 	RulesetID, RulesetPath, WorkerRoot string
 	WorkerFactory                      requestworker.SessionFactory
@@ -68,6 +69,10 @@ func (builder RuntimeBuilder) Start(ctx context.Context, descriptor domain.Reque
 			return nil, errors.New("GATE_CA_UNAVAILABLE")
 		}
 	}
+	inbound, inboundFingerprint, err := loadInboundTLS(descriptor.InboundTLS, builder.InboundTLSRoot, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	if builder.RulesetID != limits.RulesetID {
 		return nil, errors.New("GATE_RULESET_UNAVAILABLE")
 	}
@@ -77,6 +82,7 @@ func (builder RuntimeBuilder) Start(ctx context.Context, descriptor domain.Reque
 	}
 	hash := sha256.Sum256(rules)
 	artifacts := domain.RequestGateArtifacts{RulesetID: limits.RulesetID, RulesetHash: hex.EncodeToString(hash[:])}
+	artifacts.InboundTLSFingerprint = inboundFingerprint
 	if ca != nil {
 		artifacts.CAFingerprint = ca.FingerprintSHA256()
 	}
@@ -131,14 +137,14 @@ func (builder RuntimeBuilder) Start(ctx context.Context, descriptor domain.Reque
 		return nil, errors.New("GATE_LISTENER_UNAVAILABLE")
 	}
 	gate := &HTTP1RequestGate{
-		Limits: limits, Roots: roots,
+		Limits: limits, Roots: roots, inboundTLS: inbound,
 		Inspector:      SuricataRequestInspector{Pool: pool, RulesetID: limits.RulesetID, RulesetHash: hex.EncodeToString(hash[:])},
 		Authorizer:     IPCRequestAuthorizer{Client: builder.Client, EngineInstanceID: descriptor.EngineInstanceID, Generation: descriptor.ConfigGeneration},
 		ResultReporter: IPCRequestAuthorizer{Client: builder.Client, EngineInstanceID: descriptor.EngineInstanceID, Generation: descriptor.ConfigGeneration},
 	}
 	handler := &GateConnectionHandler{
 		Authorizer: IPCConnectionAuthorizer{Client: builder.Client, EngineInstanceID: descriptor.EngineInstanceID, Generation: descriptor.ConfigGeneration},
-		HTTPGate:   gate, CA: ca, ClientHelloBytes: limits.ClientHelloBytes,
+		HTTPGate:   gate, CA: ca, inboundTLS: inbound, ClientHelloBytes: limits.ClientHelloBytes,
 		ClientHelloTimeout: time.Duration(limits.ClientHelloTimeoutMillis) * time.Millisecond,
 	}
 	server := NewConnectionServer(builder.Resolver, handler)

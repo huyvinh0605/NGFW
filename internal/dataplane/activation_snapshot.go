@@ -36,7 +36,16 @@ type ActivationSnapshot struct {
 // before any kernel mutation.  It is valid for an inspection-OFF target too;
 // the resulting empty inspection chain is what removes a previous M3 selector.
 func PrepareM3Activation(value domain.Config, generation uint64, options M2CompileOptions) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
-	program, err := connectivity.CompileForCapabilities(value, generation, connectivity.Capabilities{Inspection: true, RequestGate: true})
+	return prepareActivation(value, generation, options, false)
+}
+
+// PrepareNetworkServicesActivation is an explicit coordinator-only compiler
+// entry point. Public/legacy activation remains gated until T08 assembly.
+func PrepareNetworkServicesActivation(value domain.Config, generation uint64, options M2CompileOptions) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
+	return prepareActivation(value, generation, options, true)
+}
+func prepareActivation(value domain.Config, generation uint64, options M2CompileOptions, networkServices bool) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
+	program, err := connectivity.CompileForCapabilities(value, generation, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: networkServices})
 	if err != nil {
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
 	}

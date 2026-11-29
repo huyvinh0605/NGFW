@@ -386,24 +386,25 @@ type AuditEntry struct {
 }
 
 type Config struct {
-	Interfaces                     []Interface        `json:"interfaces"`
-	Zones                          []Zone             `json:"zones"`
-	Routes                         []Route            `json:"routes"`
-	NATRules                       []NATRule          `json:"nat_rules"`
-	Policies                       []SecurityPolicy   `json:"policies"`
-	Profiles                       []SecurityProfile  `json:"security_profiles"`
-	MaxSessions                    int                `json:"max_sessions"`
-	MaxEventsQueue                 int                `json:"max_events_queue"`
-	MaxHTTPBodyInspection          int                `json:"max_http_body_inspection"`
-	MaxHTTPHeaderSize              int                `json:"max_http_header_size"`
-	MaxURLLength                   int                `json:"max_url_length"`
-	MaxMLInputLength               int                `json:"max_ml_input_length"`
-	MLTimeoutMillis                int                `json:"ml_timeout_millis"`
-	RequestInspectionTimeoutMillis int                `json:"request_inspection_timeout_millis"`
-	DefaultDeny                    bool               `json:"default_deny"`
-	Inspection                     *InspectionConfig  `json:"inspection,omitempty"`
-	RequestGate                    *RequestGateConfig `json:"request_gate,omitempty"`
-	TLSExclusions                  []TLSExclusion     `json:"tls_exclusions,omitempty"`
+	Interfaces                     []Interface            `json:"interfaces"`
+	Zones                          []Zone                 `json:"zones"`
+	Routes                         []Route                `json:"routes"`
+	NATRules                       []NATRule              `json:"nat_rules"`
+	Policies                       []SecurityPolicy       `json:"policies"`
+	Profiles                       []SecurityProfile      `json:"security_profiles"`
+	MaxSessions                    int                    `json:"max_sessions"`
+	MaxEventsQueue                 int                    `json:"max_events_queue"`
+	MaxHTTPBodyInspection          int                    `json:"max_http_body_inspection"`
+	MaxHTTPHeaderSize              int                    `json:"max_http_header_size"`
+	MaxURLLength                   int                    `json:"max_url_length"`
+	MaxMLInputLength               int                    `json:"max_ml_input_length"`
+	MLTimeoutMillis                int                    `json:"ml_timeout_millis"`
+	RequestInspectionTimeoutMillis int                    `json:"request_inspection_timeout_millis"`
+	DefaultDeny                    bool                   `json:"default_deny"`
+	Inspection                     *InspectionConfig      `json:"inspection,omitempty"`
+	RequestGate                    *RequestGateConfig     `json:"request_gate,omitempty"`
+	TLSExclusions                  []TLSExclusion         `json:"tls_exclusions,omitempty"`
+	NetworkServices                *NetworkServicesConfig `json:"network_services,omitempty"`
 }
 
 type ConfigVersion struct {

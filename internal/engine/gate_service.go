@@ -46,6 +46,7 @@ type GateService struct {
 	gateConnections   map[string]gateConnectionRecord
 	gateDecisions     map[string]gateDecisionRecord
 	gateDecisionOrder *list.List
+	gateOrdinaryOrder *list.List
 	gateDecisionBytes int
 	gateSequence      uint64
 	MaxConnections    int
@@ -223,6 +224,21 @@ func (service *GateService) decideGate(program connectivity.Program, view connec
 	}
 	decision.ProfileID = plan.ProfileID
 	decision.FailMode = plan.FailMode
+	if binding := plan.InboundTLSBinding; binding.Enabled() {
+		host, err := configpkg.CanonicalTLSDomain(open.TLS.SNI)
+		if !*open.IsTLS || open.TLSFailureCode != "" || err != nil || host != binding.InboundServerName {
+			decision.ReasonCode = "TLS_INBOUND_SNI_MISMATCH"
+			return decision
+		}
+		decision.InboundTLSBinding = binding
+		decision.UpstreamHost = binding.UpstreamServerName
+		if decision.UpstreamHost == "" {
+			decision.UpstreamHost = binding.InboundServerName
+		}
+		decision.Action = domain.TLSGateDecrypt
+		decision.ReasonCode = "GATE_INSPECTION_REQUIRED"
+		return decision
+	}
 	if !*open.IsTLS {
 		decision.Action = domain.TLSGateInspectHTTP
 		decision.ReasonCode = "GATE_INSPECTION_REQUIRED"

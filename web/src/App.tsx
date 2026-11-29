@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorMessage, persistToken, storedToken } from "./api";
+import { api, errorMessage, persistToken, storedToken, terminateRuntimeSession } from "./api";
 import {
   pushConsoleNavigation,
   readConsoleNavigation,
@@ -20,6 +20,8 @@ import {
 import { ApplicationPicker, ServicePicker, ZonePicker, serializeServices, serviceEntries } from "./policyFields";
 import { normalizeInspectionCapabilities, normalizeInspectionHealth } from "./inspectionData";
 import { EventsPanel } from "./eventViewer";
+import { NetworkServicesPage } from "./networkServices/Page";
+import { VlanPanel } from "./network/VlanPanel";
 import { eventKey, needsAttention } from "./eventData";
 import { useEventFeed, type EventMonitor } from "./useEventFeed";
 import { ApplicationBadge, InspectionBadge, InspectionHealthPanel, SessionInspectionDetails } from "./inspectionComponents";
@@ -99,6 +101,7 @@ const navItems: Array<{ page: Page; label: string; icon: IconName }> = [
   { page: "threats", label: "Sự kiện & kiểm soát", icon: "threats" },
   { page: "policy", label: "Chính sách", icon: "policy" },
   { page: "network", label: "Mạng", icon: "network" },
+  { page: "network-services", label: "Dịch vụ mạng M5", icon: "network" },
   { page: "configuration", label: "Cấu hình", icon: "configuration" },
   { page: "system", label: "Hệ thống", icon: "system" },
 ];
@@ -109,6 +112,7 @@ const pageMeta: Record<Page, { title: string; subtitle: string }> = {
   threats: { title: "Sự kiện & kiểm soát", subtitle: "Cảnh báo bảo mật, request M4 và chẩn đoán runtime" },
   policy: { title: "Chính sách bảo mật", subtitle: "Thứ tự first-match và profile áp dụng cho traffic" },
   network: { title: "Hạ tầng mạng", subtitle: "Interface, zone, route và NAT trong candidate hiện tại" },
+  "network-services": { title: "Dịch vụ mạng M5", subtitle: "Routing, WAN, HAProxy và HA trong Candidate hiện tại" },
   configuration: { title: "Cấu hình JSON nâng cao", subtitle: "Biên tập toàn bộ Candidate trong cùng workflow cấu hình" },
   system: { title: "Trạng thái hệ thống", subtitle: "Sức khỏe thành phần và giới hạn vận hành" },
 };
@@ -119,6 +123,7 @@ const pageShortLabel: Record<Page, string> = {
   threats: "Sự kiện & kiểm soát",
   policy: "Chính sách",
   network: "Mạng",
+  "network-services": "Dịch vụ mạng M5",
   configuration: "Cấu hình JSON",
   system: "Hệ thống",
 };
@@ -189,8 +194,12 @@ export default function App() {
   const initialNavigation = useRef(readConsoleNavigation(window.location.hash, window.history.state)).current;
   const [page, setPage] = useState<Page>(initialNavigation.page);
   const [pageOrigin, setPageOrigin] = useState<Page | undefined>(initialNavigation.from);
+  const [followedSession, setFollowedSession] = useState<string | undefined>(initialNavigation.session);
   const [menuOpen, setMenuOpen] = useState(false);
   const [live, setLive] = useState<LiveData>(emptyLive);
+  const [sessionConnectionType, setSessionConnectionType] = useState<"FORWARD" | "IN" | "OUT">("FORWARD");
+  const sessionConnectionTypeRef = useRef(sessionConnectionType);
+  sessionConnectionTypeRef.current = sessionConnectionType;
   const [config, setConfig] = useState<ConfigExport | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -229,7 +238,7 @@ export default function App() {
       // when one endpoint is unavailable.
       const results = await Promise.allSettled([
         api<unknown>("/api/v1/health"),
-        api<unknown>("/api/v1/sessions"),
+        api<unknown>(`/api/v1/sessions?connection_type=${sessionConnectionType}`),
         api<unknown>("/api/v1/blocks"),
         api<unknown>("/api/v1/stats/system"),
         api<unknown>("/api/v1/ml/status"),
@@ -252,7 +261,7 @@ export default function App() {
       setLive((current) => ({
         ...current,
         health: read(0, current.health, normalizeHealth),
-        sessions: read(1, current.sessions, normalizeSessionPage),
+        sessions: sessionConnectionTypeRef.current === sessionConnectionType ? read(1, current.sessions, normalizeSessionPage) : current.sessions,
         blocks: read(2, current.blocks, normalizeBlocks),
         stats: read(3, current.stats, normalizeStats),
         ml: read(4, current.ml, normalizeMLStatus),
@@ -270,10 +279,10 @@ export default function App() {
       setInitialLoading(false);
       setRefreshing(false);
     }
-  }, [refreshConnectionError]);
+  }, [refreshConnectionError, sessionConnectionType]);
 
   const loadConfig = useCallback(async () => {
-    if (configLoading.current) return;
+    if (configLoading.current) return false;
     configLoading.current = true;
     try {
       const normalized = normalizeConfigExport(await api<unknown>("/api/v1/config"));
@@ -281,9 +290,11 @@ export default function App() {
       setConfig(normalized);
       configError.current = "";
       refreshConnectionError();
+      return true;
     } catch (error) {
       configError.current = errorMessage(error);
       refreshConnectionError();
+      return false;
     } finally {
       configLoading.current = false;
     }
@@ -306,6 +317,7 @@ export default function App() {
     return subscribeConsoleNavigation(window, (entry) => {
       setPage(entry.page);
       setPageOrigin(entry.from);
+      setFollowedSession(entry.session);
       setMenuOpen(false);
     });
   }, [initialNavigation]);
@@ -407,20 +419,21 @@ export default function App() {
     }
   }, [loadConfig, notify, requireConfigAccess, token]);
 
-  const saveCandidate = useCallback(async (candidate: NGFWConfig) => {
+  const saveCandidate = useCallback(async (candidate: NGFWConfig, reportError?: (error: unknown) => void) => {
     if (!requireConfigAccess()) return false;
     try {
       await api<NGFWConfig>("/api/v1/config/candidate", { method: "PUT", body: JSON.stringify(candidate) }, token);
-      await loadConfig();
+      if (!await loadConfig()) throw new Error("Candidate đã lưu nhưng chưa đọc lại được cấu hình. Bấm Làm mới để xác nhận trước khi tiếp tục.");
       notify("success", "Candidate đã được lưu; hãy Validate trước Commit");
       return true;
     } catch (error) {
+      reportError?.(error);
       notify("error", errorMessage(error));
       return false;
     }
   }, [loadConfig, notify, requireConfigAccess, token]);
 
-  const validateCandidate = useCallback(async () => {
+  const validateCandidate = useCallback(async (reportError?: (error: unknown) => void) => {
     if (!requireConfigAccess()) return false;
     try {
       await api<{ valid: boolean }>("/api/v1/policies/validate", { method: "POST" }, token);
@@ -428,6 +441,7 @@ export default function App() {
       await loadConfig();
       return true;
     } catch (error) {
+      reportError?.(error);
       notify("error", errorMessage(error));
       return false;
     }
@@ -454,7 +468,8 @@ export default function App() {
   }, [config, loadConfig, notify, requireConfigAccess, token, user]);
 
   const rollback = useCallback(async () => {
-    if (!requireConfigAccess() || !window.confirm("Khôi phục cấu hình phiên bản trước?")) return false;
+    if (commitInFlight.current || !requireConfigAccess() || !window.confirm("Khôi phục cấu hình phiên bản trước?")) return false;
+    commitInFlight.current = true;
     try {
       await api("/api/v1/policies/rollback", { method: "POST" }, token);
       await loadConfig();
@@ -462,14 +477,17 @@ export default function App() {
       return true;
     } catch (error) {
       notify("error", errorMessage(error));
+      await loadConfig();
       return false;
+    } finally {
+      commitInFlight.current = false;
     }
   }, [loadConfig, notify, requireConfigAccess, token]);
 
   const terminateSession = useCallback(async (id: string) => {
     if (!requireAccess() || !window.confirm("Kết thúc session này?")) return false;
     try {
-      await api(`/api/v1/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }, token);
+      await terminateRuntimeSession(id, token);
       await loadLive(true);
       notify("success", "Session đã được kết thúc");
       return true;
@@ -579,6 +597,15 @@ export default function App() {
     const entry = pushConsoleNavigation(window, next, next === "configuration" ? (origin ?? page) : undefined);
     setPage(next);
     setPageOrigin(entry.from);
+    setFollowedSession(undefined);
+    setMenuOpen(false);
+  }
+
+  function followSession(id?: string) {
+    pushConsoleNavigation(window, "threats", undefined, id);
+    setFollowedSession(id);
+    setPage("threats");
+    setPageOrigin(undefined);
     setMenuOpen(false);
   }
 
@@ -630,8 +657,8 @@ export default function App() {
       <main className="content">
         {initialLoading && !live.health ? <div className="page-loading"><span className="spinner large"/><p>Đang kết nối tới appliance…</p></div> : <>
           {page === "overview" && <OverviewPage live={{ ...live, events: eventMonitor.events }} config={config} lastUpdated={lastUpdated} onNavigate={navigate}/>}
-          {page === "sessions" && <SessionsPage sessions={live.sessions} onTerminate={terminateSession} onNeedAccess={() => setAccessOpen(true)}/>} 
-          {page === "threats" && <ThreatsPage key={token} monitor={eventMonitor} blocks={live.blocks} reputation={live.reputation} audit={live.audit} onAddBlock={addBlock} onDeleteBlock={deleteBlock} onAddReputation={addReputation} onDeleteReputation={deleteReputation}/>}
+          {page === "sessions" && <SessionsPage sessions={live.sessions} connectionType={sessionConnectionType} onConnectionType={setSessionConnectionType} onTerminate={terminateSession} onNeedAccess={() => setAccessOpen(true)} onFollow={followSession}/>}
+          {page === "threats" && <ThreatsPage key={token} monitor={eventMonitor} blocks={live.blocks} reputation={live.reputation} audit={live.audit} onAddBlock={addBlock} onDeleteBlock={deleteBlock} onAddReputation={addReputation} onDeleteReputation={deleteReputation} followedSession={followedSession} onStopFollowing={() => followSession()} health={live.health} inspection={live.inspection}/>}
 		  {page === "policy" && <PolicyPage
 			config={config}
 			capabilities={live.inspectionCapabilities}
@@ -642,7 +669,8 @@ export default function App() {
             onRollback={rollback}
             onOpenAdvanced={() => navigate("configuration", "policy")}
           />}
-          {page === "network" && <NetworkPage config={config} onNavigate={navigate}/>}
+          {page === "network" && <NetworkPage config={config} canEdit={Boolean(token) && (!user || user.role === "ADMIN")} onSave={saveCandidate} onValidate={validateCandidate} onCommit={commitCandidate} onRollback={rollback} onNavigate={navigate}/>}
+          {page === "network-services" && <NetworkServicesPage config={config} token={token} onSave={saveCandidate} onValidate={validateCandidate} onCommit={commitCandidate} onRollback={rollback} onOpenAdvanced={() => navigate("configuration", "network-services")} renderActions={(props) => <ConfigStatusBar {...props}/>}/>}
           {page === "configuration" && <ConfigurationPage
             config={config}
             originPage={pageOrigin}
@@ -727,7 +755,7 @@ function MetricCard({ label, value, detail, icon, tone, onClick }: { label: stri
   return <button className="metric-card" onClick={onClick}><span className={cx("metric-icon", tone)}><Icon name={icon}/></span><div><span>{label}</span><strong>{value}</strong><small>{detail}</small></div><Icon name="chevron" size={15}/></button>;
 }
 
-function SessionsPage({ sessions, onTerminate, onNeedAccess }: { sessions: Session[]; onTerminate: (id: string) => Promise<boolean>; onNeedAccess: () => void }) {
+export function SessionsPage({ sessions, connectionType = "FORWARD", onConnectionType, onTerminate, onNeedAccess, onFollow }: { sessions: Session[]; connectionType?: "FORWARD" | "IN" | "OUT"; onConnectionType?: (kind: "FORWARD" | "IN" | "OUT") => void; onTerminate: (id: string) => Promise<boolean>; onNeedAccess: () => void; onFollow?: (id: string) => void }) {
   const [query, setQuery] = useState("");
   const [decision, setDecision] = useState("ALL");
   const [selected, setSelected] = useState<SessionDetail | null>(null);
@@ -736,8 +764,8 @@ function SessionsPage({ sessions, onTerminate, onNeedAccess }: { sessions: Sessi
 
   const filtered = useMemo(() => sessions.filter((session) => {
     const haystack = `${session.client_ip} ${session.server_ip} ${session.application} ${session.policy_id} ${session.id}`.toLowerCase();
-    return haystack.includes(query.toLowerCase()) && (decision === "ALL" || session.decision === decision);
-  }), [decision, query, sessions]);
+    return session.connection_type === connectionType && haystack.includes(query.toLowerCase()) && (decision === "ALL" || session.decision === decision);
+  }), [connectionType, decision, query, sessions]);
 
   async function openDetail(id: string) {
     setDetailLoading(true);
@@ -760,33 +788,33 @@ function SessionsPage({ sessions, onTerminate, onNeedAccess }: { sessions: Sessi
   return <div className="page-stack">
     <section className="toolbar panel compact">
       <div className="search-box"><Icon name="search" size={16}/><input aria-label="Tìm session" placeholder="Tìm IP, ứng dụng, policy hoặc session ID…" value={query} onChange={(event) => setQuery(event.target.value)}/>{query && <button aria-label="Xóa tìm kiếm" onClick={() => setQuery("")}><Icon name="close" size={13}/></button>}</div>
-      <div className="filter-group"><select aria-label="Lọc decision" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="ALL">Mọi decision</option><option>ALLOW</option><option>DROP</option><option>REJECT</option><option>RATE_LIMIT</option><option>RESET_SESSION</option><option>TEMP_BLOCK</option></select></div>
+      <div className="filter-group"><select aria-label="Lọc decision" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="ALL">Mọi decision</option><option>ALLOW</option><option>DROP</option><option>REJECT</option><option>RATE_LIMIT</option><option>RESET_SESSION</option><option>TEMP_BLOCK</option></select><select aria-label="Lọc loại kết nối" value={connectionType} onChange={(event) => onConnectionType?.(event.target.value as "FORWARD" | "IN" | "OUT")}><option value="FORWARD">FORWARD</option><option value="IN">IN</option><option value="OUT">OUT</option></select></div>
       <span className="result-count">{filtered.length}/{sessions.length} sessions</span>
     </section>
 
     <section className="panel table-panel">
       <div className="table-scroll"><table><thead><tr><th>Client</th><th>Server</th><th>App / Protocol</th><th>Zones</th><th>Risk</th><th>Decision</th><th>Path</th><th/></tr></thead><tbody>
-		{filtered.map((session) => <tr className="clickable-row" key={session.id} onClick={() => void openDetail(session.id)}><td><strong className="mono">{session.client_ip}</strong><small>:{session.client_port}</small></td><td><strong className="mono">{session.server_ip}</strong><small>:{session.server_port}</small></td><td><strong>{session.inspection ? <ApplicationBadge inspection={session.inspection}/> : session.application_available ? session.application : "Unavailable"}</strong><small>{session.protocol?.toUpperCase()} · {session.tcp_state || "active"} {session.inspection && <>· <InspectionBadge inspection={session.inspection}/></>}</small></td><td><span className="zone-route"><Badge>{session.source_zone || "unknown"}</Badge><span>→</span><Badge>{session.destination_zone || "unknown"}</Badge></span></td><td><span className={cx("risk-value", session.risk_available && riskClass(session.risk_score))}>{session.risk_available ? session.risk_score : "Unavailable"}</span></td><td><Badge tone={session.decision === "ALLOW" ? "low" : session.decision ? "critical" : "medium"}>{session.decision || (session.decision_status === "INVALIDATED" ? "INVALIDATED" : "UNAVAILABLE")}</Badge></td><td><span className={cx("path-label", session.path_classification === "FAST" ? "fast" : session.path_classification === "INSPECT" ? "inspect" : "unavailable")} title={session.fast_path_reason}><i/>{session.path_classification === "UNAVAILABLE" ? "Unavailable" : session.path_classification === "FAST" ? "Fast" : "Inspect"}</span></td><td><button className="icon-button danger-hover" title="Kết thúc session" disabled={terminating === session.id} onClick={(event) => { event.stopPropagation(); void terminate(session.id); }}>{terminating === session.id ? <span className="spinner"/> : <Icon name="close" size={15}/>}</button></td></tr>)}
-        {!filtered.length && <tr><td colSpan={8}><EmptyState icon="sessions" title={sessions.length ? "Không tìm thấy session" : "Chưa có session hoạt động"} description={sessions.length ? "Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm." : "Session sẽ xuất hiện khi engine nhận được traffic."}/></td></tr>}
+		{filtered.map((session) => <tr className="clickable-row" key={session.id} onClick={() => void openDetail(session.id)}><td><strong className="mono">{session.client_ip}</strong><small>:{session.client_port}</small></td><td><strong className="mono">{session.server_ip}</strong><small>:{session.server_port}</small></td><td><strong>{session.inspection ? <ApplicationBadge inspection={session.inspection}/> : session.application_available ? session.application : "Unavailable"}</strong><small>{session.protocol?.toUpperCase()} · {session.tcp_state || "active"} {session.inspection && <>· <InspectionBadge inspection={session.inspection}/></>}</small></td><td><span className="zone-route"><Badge>{session.source_zone || "unknown"}</Badge><span>→</span><Badge>{session.destination_zone || "unknown"}</Badge></span></td><td><span className={cx("risk-value", session.risk_available && riskClass(session.risk_score))}>{session.risk_available ? session.risk_score : "Unavailable"}</span></td><td><Badge tone={session.decision === "ALLOW" ? "low" : session.decision ? "critical" : "medium"}>{session.decision || (session.decision_status === "INVALIDATED" ? "INVALIDATED" : "UNAVAILABLE")}</Badge></td><td><span className={cx("path-label", session.path_classification === "FAST" ? "fast" : session.path_classification === "INSPECT" ? "inspect" : "unavailable")} title={session.fast_path_reason}><i/>{session.path_classification === "UNAVAILABLE" ? "Unavailable" : session.path_classification === "FAST" ? "Fast" : "Inspect"}</span></td><td><div className="session-actions"><button className="text-button" title="Xem chi tiết session" onClick={(event) => { event.stopPropagation(); void openDetail(session.id); }}>Chi tiết</button>{onFollow && <button className="text-button" title={`Theo dõi ${session.id}`} onClick={(event) => { event.stopPropagation(); onFollow(session.id); }}>Theo dõi</button>}<button className="icon-button danger-hover" title="Kết thúc session" disabled={terminating === session.id} onClick={(event) => { event.stopPropagation(); void terminate(session.id); }}>{terminating === session.id ? <span className="spinner"/> : <Icon name="close" size={15}/>}</button></div></td></tr>)}
+        {!filtered.length && <tr><td colSpan={8}><EmptyState icon="sessions" title={sessions.length ? "Không tìm thấy session" : `Chưa có kết nối ${connectionType}`} description={sessions.length ? "Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm." : connectionType === "FORWARD" ? "Kết nối đi qua NGFW sẽ xuất hiện ở đây. Chọn IN hoặc OUT để xem kết nối vào/ra firewall." : "Kết nối thuộc loại đã chọn sẽ xuất hiện khi có lưu lượng."}/></td></tr>}
       </tbody></table></div>
     </section>
-    {(selected || detailLoading) && <SessionDrawer detail={selected} loading={detailLoading} onClose={() => setSelected(null)} onTerminate={terminate} onNeedAccess={onNeedAccess}/>} 
+    {(selected || detailLoading) && <SessionDrawer detail={selected} loading={detailLoading} onClose={() => setSelected(null)} onTerminate={terminate} onNeedAccess={onNeedAccess} onFollow={onFollow}/>}
   </div>;
 }
 
-function SessionDrawer({ detail, loading, onClose, onTerminate }: { detail: SessionDetail | null; loading: boolean; onClose: () => void; onTerminate: (id: string) => Promise<void>; onNeedAccess: () => void }) {
+function SessionDrawer({ detail, loading, onClose, onTerminate, onFollow }: { detail: SessionDetail | null; loading: boolean; onClose: () => void; onTerminate: (id: string) => Promise<void>; onNeedAccess: () => void; onFollow?: (id: string) => void }) {
   const session = detail?.session;
   const context = detail?.security_context;
   return <div className="drawer-layer"><button className="drawer-scrim" aria-label="Đóng chi tiết" onClick={onClose}/><aside className="drawer" aria-label="Chi tiết session"><div className="drawer-header"><div><span className="eyebrow">SESSION DETAIL</span><h2>{session?.application || "Đang tải…"}</h2></div><button className="icon-button" aria-label="Đóng" onClick={onClose}><Icon name="close"/></button></div>
     {loading || !session || !context ? <div className="drawer-loading"><span className="spinner large"/></div> : <div className="drawer-body">
       <div className="risk-summary"><div className={cx("risk-orb", session.risk_available && riskClass(session.risk_score))}><strong>{session.risk_available ? session.risk_score : "—"}</strong><span>RISK</span></div><div><Badge tone={session.decision === "ALLOW" ? "low" : session.decision ? "critical" : "medium"}>{session.decision || (session.decision_status === "INVALIDATED" ? "INVALIDATED" : "UNAVAILABLE")}</Badge><h3>{session.risk_available ? context.risk.level || "Unknown risk" : "Risk engine chưa thuộc M3"}</h3><p>{context.policy.reason || session.decision_reason || session.policy_id || "Decision chưa khả dụng"}</p></div></div>
-      <DetailSection title="Kết nối"><DetailPair label="Client" value={`${session.client_ip}:${session.client_port}`}/><DetailPair label="Server" value={`${session.server_ip}:${session.server_port}`}/><DetailPair label="Zone" value={`${session.source_zone} → ${session.destination_zone}`}/><DetailPair label="Protocol" value={`${session.protocol?.toUpperCase()} · ${session.tcp_state || "—"}`}/><DetailPair label="Bắt đầu" value={formatDate(session.start_time)}/><DetailPair label="Lần cuối" value={relativeTime(session.last_seen)}/></DetailSection>
+      <DetailSection title="Kết nối"><DetailPair label="Client" value={`${session.client_ip}:${session.client_port}`}/><DetailPair label="Server" value={`${session.server_ip}:${session.server_port}`}/><DetailPair label="Loại kết nối" value={session.connection_type || "Unavailable"}/><DetailPair label="Zone" value={`${session.source_zone} → ${session.destination_zone}`}/><DetailPair label="Protocol" value={`${session.protocol?.toUpperCase()} · ${session.tcp_state || "—"}`}/><DetailPair label="Bắt đầu" value={formatDate(session.start_time)}/><DetailPair label="Lần cuối" value={relativeTime(session.last_seen)}/></DetailSection>
       <DetailSection title="Lưu lượng">{session.counters_available ? <div className="traffic-pair"><div><span>↑ Original</span><strong>{formatBytes(session.bytes_up)}</strong><small>{formatNumber(session.packets_up)} packets</small></div><div><span>↓ Reply</span><strong>{formatBytes(session.bytes_down)}</strong><small>{formatNumber(session.packets_down)} packets</small></div></div> : <p className="muted">Unavailable: conntrack chưa cung cấp counters cho session này.</p>}</DetailSection>
 	  <DetailSection title="Security context"><DetailPair label="Policy" value={context.policy.matched_policy_id || session.policy_id || "default"}/><DetailPair label="Scope" value={context.policy.scope || "SESSION"}/><DetailPair label="ML" value={context.ml.available ? `${context.ml.predicted_class || "BENIGN"} · ${Math.round(context.ml.confidence * 100)}%` : "Unavailable"}/><DetailPair label="TLS" value={String(context.tls.available ? context.tls.tls_version || "Observed" : "Unavailable")}/><DetailPair label="Signals" value={String(context.signals?.length ?? 0)}/></DetailSection>
 	  <DetailSection title="M3 inspection"><SessionInspectionDetails inspection={context.inspection ?? session.inspection}/></DetailSection>
       {!!context.risk.contributions?.length && <DetailSection title="Risk contributions"><div className="contribution-list">{context.risk.contributions.map((item, index) => <div key={`${item.source}-${index}`}><span>{item.source}</span><div><i style={{ width: `${Math.min(100, item.value * 2.5)}%` }}/></div><strong>+{item.value}</strong><small>{item.reason}</small></div>)}</div></DetailSection>}
     </div>}
-    {session && <div className="drawer-footer"><Button variant="danger" icon="close" onClick={() => void onTerminate(session.id)}>Kết thúc session</Button></div>}
+    {session && <div className="drawer-footer">{onFollow && <Button variant="secondary" onClick={() => onFollow(session.id)}>Theo dõi</Button>}<Button variant="danger" icon="close" onClick={() => void onTerminate(session.id)}>Kết thúc session</Button></div>}
   </aside></div>;
 }
 
@@ -794,11 +822,15 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function DetailPair({ label, value }: { label: string; value: string }) { return <div className="detail-pair"><span>{label}</span><strong>{value}</strong></div>; }
 
 type ThreatTab = "events" | "blocks" | "reputation" | "audit";
-function ThreatsPage({ monitor, blocks, reputation, audit, onAddBlock, onDeleteBlock, onAddReputation, onDeleteReputation }: {
+function ThreatsPage({ monitor, blocks, reputation, audit, onAddBlock, onDeleteBlock, onAddReputation, onDeleteReputation, followedSession, onStopFollowing, health, inspection }: {
   monitor: EventMonitor;
   blocks: TemporaryBlock[];
   reputation: ReputationEntry[];
   audit: AuditEntry[];
+  followedSession?: string;
+  onStopFollowing: () => void;
+  health: Health | null;
+  inspection: InspectionHealth | null;
   onAddBlock: (input: { indicator: string; reason: string; minutes: number; source_event?: string }) => Promise<boolean>;
   onDeleteBlock: (id: string) => Promise<boolean>;
   onAddReputation: (entry: ReputationEntry) => Promise<boolean>;
@@ -827,9 +859,9 @@ function ThreatsPage({ monitor, blocks, reputation, audit, onAddBlock, onDeleteB
   }
 
   return <div className="page-stack">
-    <section className="subnav panel compact events-subnav"><button className={cx(tab === "events" && "active")} onClick={() => setTab("events")}>Events <Badge>{monitor.events.length}</Badge></button><button className={cx(tab === "blocks" && "active")} onClick={() => setTab("blocks")}>Temporary blocks <Badge>{blocks.length}</Badge></button><button className={cx(tab === "reputation" && "active")} onClick={() => setTab("reputation")}>Reputation <Badge>{reputation.length}</Badge></button><button className={cx(tab === "audit" && "active")} onClick={() => setTab("audit")}>Audit log <Badge>{audit.length}</Badge></button></section>
+    <section className="subnav panel compact events-subnav"><button className={cx(tab === "events" && "active")} onClick={() => setTab("events")}>Events <Badge>{monitor.events.filter(needsAttention).length} cần chú ý</Badge></button><button className={cx(tab === "blocks" && "active")} onClick={() => setTab("blocks")}>Temporary blocks <Badge>{blocks.length}</Badge></button><button className={cx(tab === "reputation" && "active")} onClick={() => setTab("reputation")}>Reputation <Badge>{reputation.length}</Badge></button><button className={cx(tab === "audit" && "active")} onClick={() => setTab("audit")}>Audit log <Badge>{audit.length}</Badge></button></section>
 
-    {tab === "events" && <EventsPanel monitor={monitor} onBlock={event => onAddBlock({ indicator: event.source_ip!, reason: `${event.detector}: ${event.category}`, minutes: 60, source_event: event.event_id })}/>}
+    {tab === "events" && <EventsPanel key={followedSession || "all"} monitor={monitor} sessionID={followedSession} onStopFollowing={onStopFollowing} health={health} inspection={inspection} onBlock={event => onAddBlock({ indicator: event.source_ip!, reason: `${event.detector}: ${event.category}`, minutes: 60, source_event: event.event_id })}/>}
 
     {tab === "blocks" && <div className="split-grid">
       <section className="panel form-panel"><div className="panel-heading"><div><h2>Thêm temporary block</h2><p>Chặn source indicator có thời hạn trong enforcement layer</p></div></div><form onSubmit={submitBlock}><label>IP hoặc indicator<input required placeholder="203.0.113.42" value={blockForm.indicator} onChange={(event) => setBlockForm({ ...blockForm, indicator: event.target.value })}/></label><label>Lý do<input required value={blockForm.reason} onChange={(event) => setBlockForm({ ...blockForm, reason: event.target.value })}/></label><label>Thời hạn<select value={blockForm.minutes} onChange={(event) => setBlockForm({ ...blockForm, minutes: Number(event.target.value) })}><option value={5}>5 phút</option><option value={15}>15 phút</option><option value={60}>1 giờ</option><option value={1440}>24 giờ</option></select></label><Button type="submit" variant="primary" icon="shield" busy={saving}>Áp dụng block</Button></form></section>
@@ -913,14 +945,14 @@ export function PolicyPage({ config, capabilities, onSave, onSaveProfiles, onVal
   </div>;
 }
 
-export function ConfigStatusBar({ config, dirty, comment, onComment, busy, onValidate, onCommit, onRollback }: { config: ConfigExport | null; dirty: boolean; comment: string; onComment: (value: string) => void; busy: string; onValidate: () => Promise<void>; onCommit: () => Promise<void>; onRollback: () => Promise<void> }) {
+export function ConfigStatusBar({ config, dirty, comment, onComment, busy, disabled = false, onValidate, onCommit, onRollback }: { config: ConfigExport | null; dirty: boolean; comment: string; onComment: (value: string) => void; busy: string; disabled?: boolean; onValidate: () => Promise<void>; onCommit: () => Promise<void>; onRollback: () => Promise<void> }) {
   if (!config) return <section className="config-bar"><div className="config-state"><div><strong>Chưa đọc được cấu hình</strong><small>Các thao tác cấu hình chỉ khả dụng sau khi tải được Running và Candidate từ API.</small></div></div><div className="commit-controls"><Button disabled>Validate</Button><Button disabled>Rollback</Button><Button disabled>Commit</Button></div></section>;
   // Fail closed when talking to an older API that does not expose the
   // candidate validation state. A structural `candidate_valid` flag alone
   // cannot prove that the current effective policy set passed duplicate,
   // reachability and M2 compatibility checks.
   const validationReady = !!config?.candidate_valid && config.candidate_validation_state === "VALID";
-  const commitDisabled = !dirty || !validationReady || busy === "commit";
+  const commitDisabled = disabled || !dirty || !validationReady || busy === "commit";
   const commitTitle = !dirty
     ? "Candidate đã đồng bộ với Running; không có thay đổi để commit"
     : !validationReady
@@ -933,7 +965,7 @@ export function ConfigStatusBar({ config, dirty, comment, onComment, busy, onVal
     : config.candidate_validation_state === "VALID"
       ? "Validation: hợp lệ"
       : `Validation: ${config.candidate_validation_state?.toLowerCase() || "chưa chạy"}`;
-  return <section className={cx("config-bar", dirty && "dirty")}><div className="config-state"><span className="config-version" aria-label={`Running version ${config?.version.version ?? 0}`}>Running<br/>v{config?.version.version ?? 0}</span><div><strong>{dirty ? "Candidate changed — chưa Commit" : "Candidate synced với Running · không có thay đổi để commit"}</strong><small>{validationLabel}{config?.version.author ? ` · Running commit bởi ${config.version.author}` : ""}</small></div></div><div className="commit-controls"><input aria-label="Ghi chú commit" placeholder="Ghi chú cho commit…" value={comment} onChange={(event) => onComment(event.target.value)}/><Button icon="check" busy={busy === "validate"} title="Chỉ kiểm tra Candidate; không áp dụng dataplane" onClick={() => void onValidate()}>Validate</Button><Button variant="ghost" busy={busy === "rollback"} title="Khôi phục previous known-good theo backend và áp dụng lại dataplane" onClick={() => void onRollback()}>Rollback</Button><Button variant="primary" icon="shield" busy={busy === "commit"} disabled={commitDisabled} title={commitTitle} onClick={() => void onCommit()}>Commit</Button></div></section>;
+  return <section className={cx("config-bar", dirty && "dirty")}><div className="config-state"><span className="config-version" aria-label={`Running version ${config?.version.version ?? 0}`}>Running<br/>v{config?.version.version ?? 0}</span><div><strong>{dirty ? "Candidate changed — chưa Commit" : "Candidate synced với Running · không có thay đổi để commit"}</strong><small>{validationLabel}{config?.version.author ? ` · Running commit bởi ${config.version.author}` : ""}</small></div></div><div className="commit-controls"><input aria-label="Ghi chú commit" placeholder="Ghi chú cho commit…" value={comment} onChange={(event) => onComment(event.target.value)}/><Button icon="check" busy={busy === "validate"} disabled={disabled} title="Chỉ kiểm tra Candidate; không áp dụng dataplane" onClick={() => void onValidate()}>Validate</Button><Button variant="ghost" busy={busy === "rollback"} disabled={disabled} title="Khôi phục previous known-good theo backend và áp dụng lại dataplane" onClick={() => void onRollback()}>Rollback</Button><Button variant="primary" icon="shield" busy={busy === "commit"} disabled={commitDisabled} title={commitTitle} onClick={() => void onCommit()}>Commit</Button></div></section>;
 }
 
 export function PolicyEditor({ value, zones, profiles, capabilities, busy, onClose, onSave }: { value: SecurityPolicy; zones: string[]; profiles: Array<string | SecurityProfile>; capabilities?: InspectionCapabilities | null; busy: boolean; onClose: () => void; onSave: (policy: SecurityPolicy) => Promise<void> }) {
@@ -1016,16 +1048,39 @@ export function InspectionProfileEditor({ value, capabilities, busy, onClose, on
   return <div className="modal-layer"><button className="modal-scrim" aria-label="Đóng" onClick={onClose}/><form className="modal" onSubmit={submit}><div className="modal-header"><div><span className="eyebrow">M3 INSPECTION PROFILE</span><h2>{isNew ? "Thêm profile" : `Sửa ${value.name}`}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="modal-body"><div className="form-row"><label>ID<input required disabled={!isNew} value={draft.id} onChange={(event) => setDraft({ ...draft, id: event.target.value })}/></label><label>Tên<input required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })}/></label><label>Mode<select value={draft.inspection?.mode ?? "IDS"} onChange={(event) => setDraft({ ...draft, inspection: { ...draft.inspection!, mode: event.target.value } })}>{(capabilities?.modes ?? ["IDS", "IPS"]).map((mode) => <option key={mode}>{mode}</option>)}</select></label></div><div className="form-row two"><label>Fail mode<input readOnly value="OPEN"/><small>M3 chỉ hỗ trợ fail-open; sensor lỗi không được biến thành CLEAN.</small></label><label>Ruleset<select value={draft.inspection?.ruleset_id ?? ""} onChange={(event) => setDraft({ ...draft, inspection: { ...draft.inspection!, ruleset_id: event.target.value } })}>{(capabilities?.rulesets ?? ["m3-builtin-v1"]).map((ruleset) => <option key={ruleset}>{ruleset}</option>)}</select></label></div><p className="muted">IDS dùng NFLOG và chỉ báo alert. IPS dùng NFQUEUE packet verdict. TLS decryption, WAF, ML và risk engine chưa được bật bởi profile này.</p></div><div className="modal-footer"><Button type="button" variant="ghost" onClick={onClose}>Hủy</Button><Button type="submit" variant="primary" busy={busy}>Lưu vào Candidate</Button></div></form></div>;
 }
 
-function NetworkPage({ config, onNavigate }: { config: ConfigExport | null; onNavigate: (page: Page) => void }) {
+export function NetworkPage({ config, canEdit, onSave, onValidate, onCommit, onRollback, onNavigate }: {
+  config: ConfigExport | null;
+  canEdit: boolean;
+  onSave: (candidate: NGFWConfig, reportError?: (error: unknown) => void) => Promise<boolean>;
+  onValidate: () => Promise<boolean>;
+  onCommit: (comment: string) => Promise<boolean>;
+  onRollback: () => Promise<boolean>;
+  onNavigate: (page: Page) => void;
+}) {
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState("");
+  const [editing, setEditing] = useState(false);
+  const actionInFlight = useRef(false);
   const candidate = config?.candidate;
+  async function action(kind: "validate" | "commit" | "rollback") {
+    if (!canEdit || !config || editing || actionInFlight.current) return;
+    actionInFlight.current = true;
+    setBusy(kind);
+    try {
+      const ok = kind === "validate" ? await onValidate() : kind === "commit" ? await onCommit(comment) : await onRollback();
+      if (ok && kind === "commit") setComment("");
+    } finally { actionInFlight.current = false; setBusy(""); }
+  }
   return <div className="page-stack">
+    <ConfigStatusBar config={config} dirty={Boolean(config && objectChanged(config.running, config.candidate))} comment={comment} onComment={setComment} busy={busy} disabled={!canEdit || editing || Boolean(busy)} onValidate={() => action("validate")} onCommit={() => action("commit")} onRollback={() => action("rollback")}/>
     <section className="network-summary">{candidate?.zones.map((zone) => <article className="zone-card" key={zone.id}><div className={cx("zone-orb", zone.id)}><Icon name={zone.id === "wan" ? "network" : zone.id === "mgmt" ? "lock" : "shield"}/></div><div><span>{zone.id.toUpperCase()}</span><strong>{zone.name}</strong><small>{zone.description || "Không có mô tả"}</small></div><b>{candidate.interfaces.filter((item) => item.zone_id === zone.id).length} NIC</b></article>)}</section>
-    <section className="panel"><div className="panel-heading"><div><h2>Interfaces</h2><p>Ánh xạ logical interface tới Linux network device</p></div><Badge tone={config && objectChanged(config.running.interfaces, config.candidate.interfaces) ? "medium" : "low"}>{config && objectChanged(config.running.interfaces, config.candidate.interfaces) ? "Candidate changed" : "Synced"}</Badge></div><div className="interface-grid">{candidate?.interfaces.map((item) => <article className="interface-card" key={item.id}><div className="interface-head"><span className={cx("link-dot", item.admin_state && "up")}/><div><strong>{item.name}</strong><small>{item.system_name} · {item.mode}</small></div><Badge>{item.zone_id.toUpperCase()}</Badge></div><div className="interface-address">{item.ipv4_addresses?.map((address) => <code key={address}>{address}</code>)}{!item.ipv4_addresses?.length && <span>Chưa gán IPv4</span>}</div><div className="interface-stats"><span>MTU <strong>{item.mtu || 1500}</strong></span><span>RX <strong>{formatBytes(item.rx_bytes)}</strong></span><span>TX <strong>{formatBytes(item.tx_bytes)}</strong></span></div></article>)}</div></section>
+    {candidate && <VlanPanel candidate={candidate} disabled={!canEdit || Boolean(busy)} onSave={onSave} onEditing={setEditing}/>}
+    <section className="panel"><div className="panel-heading"><div><h2>Interfaces</h2><p>Cấu hình trong Candidate; chấm trạng thái thể hiện admin UP, không phải link vật lý đo trực tiếp</p></div><Badge tone={config && objectChanged(config.running.interfaces, config.candidate.interfaces) ? "medium" : "low"}>{config && objectChanged(config.running.interfaces, config.candidate.interfaces) ? "Candidate changed" : "Synced"}</Badge></div><div className="interface-grid">{candidate?.interfaces.filter(item => item.mode !== "VLAN_SUBINTERFACE").map((item) => <article className="interface-card" key={item.id}><div className="interface-head"><span className={cx("link-dot", item.admin_state && "up")}/><div><strong>{item.name}</strong><small>{item.system_name} · {item.mode}</small></div><Badge>{item.zone_id?.toUpperCase() || "TRUNK"}</Badge></div><div className="interface-address">{item.ipv4_addresses?.map((address) => <code key={address}>{address}</code>)}{!item.ipv4_addresses?.length && <span>{item.mode === "VLAN_PARENT" ? "IP và zone được gán trên các VLAN con" : "Chưa gán IPv4"}</span>}</div><div className="interface-stats"><span>MTU <strong>{item.mtu || 1500}</strong></span><span>Admin <strong>{item.admin_state ? "UP" : "DOWN"}</strong></span></div></article>)}</div></section>
     <div className="split-grid equal">
       <section className="panel table-panel"><div className="panel-heading padded"><div><h2>Static routes</h2><p>{candidate?.routes.length ?? 0} route trong candidate</p></div></div><div className="table-scroll"><table><thead><tr><th>Destination</th><th>Gateway</th><th>Interface</th><th>Metric</th><th/></tr></thead><tbody>{candidate?.routes.map((route) => <tr key={route.id}><td><strong className="mono">{route.destination_cidr}</strong><small>{route.description || route.id}</small></td><td className="mono">{route.gateway || "direct"}</td><td><Badge>{route.interface_id}</Badge></td><td>{route.metric}</td><td><span className={cx("state-dot", route.enabled && "on")}/></td></tr>)}{!candidate?.routes.length && <tr><td colSpan={5}><EmptyState icon="network" title="Không có static route" description="Cấu hình route trong JSON candidate."/></td></tr>}</tbody></table></div></section>
       <section className="panel table-panel"><div className="panel-heading padded"><div><h2>NAT rules</h2><p>{candidate?.nat_rules.length ?? 0} rule theo priority</p></div></div><div className="table-scroll"><table><thead><tr><th>Rule</th><th>Zones</th><th>Translation</th><th>Priority</th><th/></tr></thead><tbody>{[...(candidate?.nat_rules ?? [])].sort((a, b) => a.priority - b.priority).map((rule) => <tr key={rule.id}><td><strong>{rule.name}</strong><small>{rule.type}</small></td><td><span className="zone-route"><span>{rule.source_zone || "any"}</span><span>→</span><span>{rule.destination_zone || "any"}</span></span></td><td><code>{rule.translated_address ? `${rule.translated_address}${rule.translated_port ? `:${rule.translated_port}` : ""}` : rule.type}</code></td><td>{rule.priority}</td><td><span className={cx("state-dot", rule.enabled && "on")}/></td></tr>)}{!candidate?.nat_rules.length && <tr><td colSpan={5}><EmptyState icon="network" title="Không có NAT rule" description="Candidate chưa định nghĩa SNAT, DNAT hoặc masquerade."/></td></tr>}</tbody></table></div></section>
     </div>
-    <p className="page-hint"><Icon name="configuration" size={15}/> Chỉnh sửa interface, zone, route và NAT an toàn trong mục <button onClick={() => onNavigate("configuration")}>Cấu hình JSON</button>, sau đó validate trước khi commit.</p>
+    <p className="page-hint"><Icon name="configuration" size={15}/> VLAN được quản lý bằng form ở trên. Chỉnh sửa nâng cao interface, zone, route và NAT trong <button onClick={() => onNavigate("configuration")}>Cấu hình JSON</button>.</p>
   </div>;
 }
 
@@ -1041,6 +1096,7 @@ export function ConfigurationPage({ config, originPage, onBack, onSave, onValida
   }, [config, editorDirty]);
   const dirty = !!config && objectChanged(config.running, config.candidate);
   const changedSections = config ? [
+    ["Dịch vụ mạng M5", config.running.network_services, config.candidate.network_services],
     ["Interfaces", config.running.interfaces, config.candidate.interfaces], ["Zones", config.running.zones, config.candidate.zones], ["Routes", config.running.routes, config.candidate.routes], ["NAT", config.running.nat_rules, config.candidate.nat_rules], ["Policies", config.running.policies, config.candidate.policies], ["Profiles", config.running.security_profiles, config.candidate.security_profiles],
   ].filter(([, running, candidate]) => objectChanged(running, candidate)).map(([name]) => String(name)) : [];
 

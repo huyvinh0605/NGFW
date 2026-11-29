@@ -1,0 +1,68 @@
+{
+  "bgpTableVersion": 4,
+  "bgpLocalRouterId": "192.0.2.2",
+  "defaultLocPrf": 100,
+  "localAS": 65000,
+  "bgpStatusCodes": {
+    "suppressed": "s",
+    "damped": "d",
+    "history": "h",
+    "valid": "*",
+    "best": ">",
+    "multipath": "=",
+    "internal": "i",
+    "ribFailure": "r",
+    "stale": "S",
+    "removed": "R"
+  },
+  "bgpOriginCodes": {
+    "igp": "i",
+    "egp": "e",
+    "incomplete": "?"
+  },
+  "receivedRoutes": {
+    "10.10.0.0/24": {
+      "addrPrefix": "10.10.0.0",
+      "prefixLen": 24,
+      "network": "10.10.0.0/24",
+      "nextHop": "192.0.2.1",
+      "weight": 0,
+      "path": "65001 65000",
+      "bgpOriginCode": "i",
+      "appliedStatusSymbols": {
+        "*": true,
+        ">": true
+      }
+    },
+    "198.51.100.0/24": {
+      "addrPrefix": "198.51.100.0",
+      "prefixLen": 24,
+      "network": "198.51.100.0/24",
+      "nextHop": "192.0.2.1",
+      "metric": 0,
+      "weight": 0,
+      "path": "65001",
+      "bgpOriginCode": "i",
+      "appliedStatusSymbols": {
+        "*": true,
+        ">": true
+      }
+    },
+    "203.0.113.0/24": {
+      "addrPrefix": "203.0.113.0",
+      "prefixLen": 24,
+      "network": "203.0.113.0/24",
+      "nextHop": "192.0.2.1",
+      "metric": 0,
+      "weight": 0,
+      "path": "65001",
+      "bgpOriginCode": "i",
+      "appliedStatusSymbols": {
+        "*": true,
+        ">": true
+      }
+    }
+  },
+  "totalPrefixCounter": 3,
+  "filteredPrefixCounter": 2
+}

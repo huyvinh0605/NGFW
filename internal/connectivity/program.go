@@ -28,6 +28,8 @@ type Rule struct {
 	Enabled                               bool
 }
 
+type connectionLogging struct{ start, end bool }
+
 type Program struct {
 	Rules                       []Rule
 	DefaultDeny                 bool
@@ -38,6 +40,8 @@ type Program struct {
 	ManagementZones             map[string]struct{}
 	zonePrefixes                map[string][]netip.Prefix
 	localAddresses              map[netip.Addr]struct{}
+	// Notification metadata is separate from the persisted packet matcher.
+	logging map[string]connectionLogging
 }
 
 const (
@@ -87,7 +91,7 @@ func CompileM2(config domain.Config, generation uint64) (Program, error) {
 }
 
 func Compile(config domain.Config, generation uint64) (Program, error) {
-	program := Program{DefaultDeny: config.DefaultDeny, Generation: generation, ManagementZones: map[string]struct{}{}, zonePrefixes: map[string][]netip.Prefix{}, localAddresses: map[netip.Addr]struct{}{}}
+	program := Program{DefaultDeny: config.DefaultDeny, Generation: generation, ManagementZones: map[string]struct{}{}, zonePrefixes: map[string][]netip.Prefix{}, localAddresses: map[netip.Addr]struct{}{}, logging: map[string]connectionLogging{}}
 	interfacesByID := make(map[string]domain.Interface, len(config.Interfaces))
 	for _, iface := range config.Interfaces {
 		interfacesByID[iface.ID] = iface
@@ -118,6 +122,13 @@ func Compile(config domain.Config, generation uint64) (Program, error) {
 			program.zonePrefixes[iface.ZoneID] = append(program.zonePrefixes[iface.ZoneID], prefix.Masked())
 		}
 	}
+	routed, err := ConfiguredRoutingPrefixes(config)
+	if err != nil {
+		return Program{}, err
+	}
+	for zone, values := range routed {
+		program.zonePrefixes[zone] = append(program.zonePrefixes[zone], values...)
+	}
 	policies := append([]domain.SecurityPolicy(nil), config.Policies...)
 	sort.SliceStable(policies, func(i, j int) bool { return policies[i].Priority < policies[j].Priority })
 	seenPriority := map[int]struct{}{}
@@ -133,6 +144,7 @@ func Compile(config domain.Config, generation uint64) (Program, error) {
 			return Program{}, fmt.Errorf("policy %s action %q is not L3/L4", policy.ID, policy.Action)
 		}
 		rule := Rule{ID: policy.ID, Name: policy.Name, Priority: policy.Priority, Action: policy.Action, Enabled: true, SourceZones: stringSet(policy.SourceZones), DestinationZones: stringSet(policy.DestinationZones)}
+		program.logging[policy.ID] = connectionLogging{start: policy.LogStart, end: policy.LogEnd}
 		var err error
 		if rule.SourceAddresses, err = prefixes(policy.SourceAddresses); err != nil {
 			return Program{}, fmt.Errorf("policy %s source addresses: %w", policy.ID, err)
@@ -150,6 +162,13 @@ func Compile(config domain.Config, generation uint64) (Program, error) {
 		program.Rules = append(program.Rules, rule)
 	}
 	return program, nil
+}
+
+// ConnectionLogging returns the controls of the currently enabled policy.
+// Missing/disabled policies do not opt connections into lifecycle logging.
+func (p Program) ConnectionLogging(policyID string) (start, end bool) {
+	value := p.logging[policyID]
+	return value.start, value.end
 }
 
 func parseInterfacePrefix(value string) (netip.Prefix, error) {

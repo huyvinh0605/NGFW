@@ -32,6 +32,7 @@ func main() {
 		CACertPath:         envOr("NGFW_PROXY_CA_CERT", "/var/lib/ngfw/ca/ca.crt"),
 		CAKeyPath:          envOr("NGFW_PROXY_CA_KEY", "/var/lib/ngfw/ca/ca.key"),
 		UpstreamCAPath:     os.Getenv("NGFW_PROXY_UPSTREAM_CA"),
+		InboundTLSRoot:     envOr("NGFW_PROXY_INBOUND_TLS_ROOT", "/var/lib/ngfw/inbound-tls"),
 		SuricataBinary:     envOr("NGFW_SURICATA_BINARY", "/usr/bin/suricata"),
 		SuricataConfigPath: envOr("NGFW_REQUEST_WORKER_CONFIG", "/etc/ngfw/request-gate/suricata.yaml"),
 		WorkerRoot:         envOr("NGFW_REQUEST_WORKER_ROOT", "/var/lib/ngfw/request-workers"),

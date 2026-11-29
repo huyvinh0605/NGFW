@@ -66,7 +66,6 @@ type InspectionRuntime struct {
 	wg                      sync.WaitGroup
 	executor                InspectionIntentExecutor
 	health                  map[string]inspection.SourceHealth
-	healthVersion           map[string]string
 }
 
 func NewInspectionRuntime(runtime *Runtime, limits domain.InspectionLimits, sources []inspection.EventSource) *InspectionRuntime {
@@ -97,7 +96,7 @@ func NewInspectionRuntimeWithScope(runtime *Runtime, limits domain.InspectionLim
 	if sessionItems > 50000 {
 		sessionItems = 50000
 	}
-	value := &InspectionRuntime{runtime: runtime, sources: append([]inspection.EventSource(nil), sources...), security: NewSecurityEventStore(limits.SecurityEvents, limits.SecurityEventBytes), queue: make(chan queuedObservation, queueItems), sessionQueue: make(chan sessionChange, sessionItems), intentQueue: make(chan domain.InspectionIntent, intentItems), maxQueueBytes: int64(maxBytes), appTimeout: time.Duration(limits.AppDetectionTimeoutMillis) * time.Millisecond, pending: correlation.NewPendingCorrelations(limits.CorrelationPending, time.Duration(limits.CorrelationWaitMillis)*time.Millisecond), deduper: eve.NewDeduper(20000, 4<<20, 10*time.Minute), health: map[string]inspection.SourceHealth{}, healthVersion: map[string]string{}}
+	value := &InspectionRuntime{runtime: runtime, sources: append([]inspection.EventSource(nil), sources...), security: NewSecurityEventStore(limits.SecurityEvents, limits.SecurityEventBytes), queue: make(chan queuedObservation, queueItems), sessionQueue: make(chan sessionChange, sessionItems), intentQueue: make(chan domain.InspectionIntent, intentItems), maxQueueBytes: int64(maxBytes), appTimeout: time.Duration(limits.AppDetectionTimeoutMillis) * time.Millisecond, pending: correlation.NewPendingCorrelations(limits.CorrelationPending, time.Duration(limits.CorrelationWaitMillis)*time.Millisecond), deduper: eve.NewDeduper(20000, 4<<20, 10*time.Minute), health: map[string]inspection.SourceHealth{}}
 	identityItems := queueItems
 	if identityItems > 128 {
 		identityItems = 128
@@ -237,27 +236,8 @@ func (r *InspectionRuntime) loop(ctx context.Context) {
 			r.retryPending(ctx, now)
 		case now := <-deadlineTicker.C:
 			r.sweepAppDeadlines(now, 512)
-			r.publishHealthChanges(now)
 		case now := <-renewTicker.C:
 			r.renewAppGuards(now, 512)
-		}
-	}
-}
-
-func (r *InspectionRuntime) publishHealthChanges(now time.Time) {
-	if r == nil || r.runtime == nil {
-		return
-	}
-	for id, source := range r.Health() {
-		fingerprint := fmt.Sprintf("%t|%s|%s|%t|%t|%t|%s|%s", source.SensorEnabled, source.Mode, source.State, source.ReaderActive, source.ProcessReachable, source.CaptureLive, source.SensorEpoch, source.Reason)
-		r.mu.Lock()
-		previous, exists := r.healthVersion[id]
-		if !exists || previous != fingerprint {
-			r.healthVersion[id] = fingerprint
-		}
-		r.mu.Unlock()
-		if !exists || previous != fingerprint {
-			r.runtime.publish(domain.RuntimeEvent{Kind: domain.EventInspectionHealthChanged, Class: domain.EventClassInspection, Generation: r.runtime.CurrentGeneration(), Timestamp: now.UTC(), Reason: id + ": " + source.State})
 		}
 	}
 }
@@ -564,7 +544,9 @@ func (r *InspectionRuntime) handleSessionChanged(change sessionChange) {
 	if err != nil {
 		return
 	}
-	r.runtime.publish(domain.RuntimeEvent{Kind: domain.EventInspectionStateChanged, Class: domain.EventClassInspection, SessionID: updated.SessionID, Generation: selection.Generation, Revision: updated.Revision, InspectionRevision: updated.Inspection.Revision, Reason: next.Reason})
+	if selection.Mode != domain.InspectionModeOff || removeGuard || !routineInspectionOff(current.Inspection) {
+		r.runtime.publish(domain.RuntimeEvent{Kind: domain.EventInspectionStateChanged, Class: domain.EventClassInspection, SessionID: updated.SessionID, Generation: selection.Generation, Revision: updated.Revision, InspectionRevision: updated.Inspection.Revision, Reason: next.Reason})
+	}
 	if removeGuard {
 		intent := domain.InspectionIntent{Kind: domain.IntentRemoveAppGuard, OperationID: fmt.Sprintf("app-guard-remove-%s-%d", current.SessionID, updated.Inspection.Revision), SessionID: current.SessionID, Identity: current.Identity, Generation: selection.Generation, ExpectedInspectionRevision: updated.Inspection.Revision, RequestedAction: domain.DecisionAllow, Owner: "APP_POLICY", Reason: "application restriction no longer applies"}
 		r.enqueueIntent(intent)

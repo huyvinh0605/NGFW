@@ -56,6 +56,35 @@ func TestM4ConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestM4InboundTLSValidation(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		edit func(*domain.Config)
+		want string
+	}{
+		{"valid", func(*domain.Config) {}, ""},
+		{"path traversal", func(c *domain.Config) { c.Profiles[0].RequestGate.InboundCertificateRef = "../secret" }, "artifact identifier"},
+		{"wildcard", func(c *domain.Config) { c.Profiles[0].RequestGate.InboundServerName = "*.example.com" }, "exact lower-case DNS hostname"},
+		{"fail open", func(c *domain.Config) { c.Profiles[0].RequestGate.FailMode = domain.GateFailOpen }, "fail_mode CLOSE"},
+		{"no zone", func(c *domain.Config) { c.Policies[0].SourceZones = nil }, "requires explicit source zones"},
+		{"includes plaintext", func(c *domain.Config) { c.Policies[0].Services = []string{"tcp:80-443"} }, "excluding port 80"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c := m4Config()
+			c.Policies[0].Services = []string{"tcp:443"}
+			c.Profiles[0].RequestGate.InboundTLSBinding = domain.InboundTLSBinding{
+				InboundCertificateRef: "web-v1", InboundServerName: "www.example.com",
+				UpstreamServerName: "origin.example.com", UpstreamCARef: "origin-ca-v1",
+			}
+			test.edit(&c)
+			errs := ValidateRequestGate(c)
+			if test.want == "" && len(errs) != 0 || test.want != "" && !errorsContain(errs, test.want) {
+				t.Fatalf("validation = %v, want %q", errs, test.want)
+			}
+		})
+	}
+}
+
 func TestM4OffPreservesLegacyValidation(t *testing.T) {
 	c := Defaults()
 	baseline := (Validator{}).Validate(c)

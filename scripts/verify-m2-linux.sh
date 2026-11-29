@@ -29,6 +29,8 @@ check "IPv4 forwarding is enabled" test "$(sysctl -n net.ipv4.ip_forward)" = "1"
 check "conntrack accounting is enabled" test "$(sysctl -n net.netfilter.nf_conntrack_acct 2>/dev/null || true)" = "1"
 check "conntrack events are enabled" test "$(sysctl -n net.netfilter.nf_conntrack_events 2>/dev/null || true)" = "1"
 check "conntrack timestamps are enabled" test "$(sysctl -n net.netfilter.nf_conntrack_timestamp 2>/dev/null || true)" = "1"
+check "TCP ESTABLISHED idle timeout is 24 hours" test "$(sysctl -n net.netfilter.nf_conntrack_tcp_timeout_established 2>/dev/null || true)" = "86400"
+check "TCP ESTABLISHED idle timeout is persisted" grep -Eq '^[[:space:]]*net\.netfilter\.nf_conntrack_tcp_timeout_established[[:space:]]*=[[:space:]]*86400([[:space:]]*(#.*)?)?$' /etc/sysctl.d/92-ngfw-conntrack-timeouts.conf
 check "M2 epoch state is readable" test -r "$state_dir/runtime-epoch.json"
 check "M2 runtime table is loaded" nft list table inet ngfw_runtime
 

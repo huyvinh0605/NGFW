@@ -1,0 +1,2 @@
+u ngfw-haproxy - "SENTINEL HAProxy delivery" /nonexistent /usr/sbin/nologin
+u ngfw-ha - "SENTINEL VRRP health helper" /nonexistent /usr/sbin/nologin

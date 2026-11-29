@@ -51,3 +51,49 @@ UNRESOLVED: platform capability evidence only (T01), not choice of control inter
 FILES ALREADY INSPECTED: source cache in CURRENT_ARCHITECTURE_MAP.
 SOURCES ALREADY INSPECTED: all IDs in this table. Do not reopen to recall a fact.
 NEXT TARGETS: write contracts and bounded acceptance cases; research stops here.
+
+## Native implementation correction ? 17/11/2026
+
+[FRR 8.4.4 rt_netlink.h](https://github.com/FRRouting/frr/blob/frr-8.4.4/zebra/rt_netlink.h)
+defines 196 as RTPROT_ZSTATIC; [is_selfroute/route ingestion](https://github.com/FRRouting/frr/blob/frr-8.4.4/zebra/rt_netlink.c)
+treats it as FRR-originated. The original M1 protocol196 proposal is superseded
+by protocol200, conditional on conflict checks and exact manifest ownership.
+[Native proof](../../artifacts/m5-implementation-20261117/namespace-protocol-200.json)
+shows M1 proto200 visible as kernel routes and filtered redistribution; this is
+not evidence that a production engine unit has been installed or accepted.
+
+## HAProxy native adapter evidence — 17-18/11/2026
+
+The [2.8 configuration manual](https://docs.haproxy.org/2.8/configuration.html)
+and [2.8 management guide](https://docs.haproxy.org/2.8/management.html) are the
+primary interfaces for the typed renderer and pinned JSON decoder. The Ubuntu
+package actually exercised was `2.8.30-0ubuntu0.24.04.2`; the upstream online
+manual identifies its latest 2.8 revision independently.
+[Native evidence](../../artifacts/m5-haproxy-20261117/RESULTS.md) includes
+`haproxy -c -q`, worker replacement by USR2, a bounded old stream, TLS termination
+and verified backend TLS, SNI passthrough, and per-proxy JSON selection. Full
+pool status is read in bounded shards: all frontend/backend summaries, then
+servers per backend. No unbounded vendor JSON is exposed through an API.
+An unprivileged master needs a working directory it can traverse on startup
+and re-exec; the lab exposed and verified that requirement. This is package/
+adapter evidence, not installed systemd or whole-appliance acceptance.
+
+## Keepalived native profile evidence — 18/11/2026
+
+The pinned [2.2.8 configuration manual](https://github.com/acassen/keepalived/blob/v2.2.8/doc/man/man5/keepalived.conf.5.in),
+[reload/script handling](https://github.com/acassen/keepalived/blob/v2.2.8/keepalived/vrrp/vrrp.c),
+[JSON producer](https://github.com/acassen/keepalived/blob/v2.2.8/keepalived/vrrp/vrrp_json.c)
+and [FIFO producer](https://github.com/acassen/keepalived/blob/v2.2.8/keepalived/vrrp/vrrp_notify.c)
+define the selected grammar and runtime format. The actual Ubuntu package is
+`1:2.2.8-1build2`; [native evidence](../../artifacts/m5-keepalived-20261118/RESULTS.md)
+records the binary/package hashes and real JSON/FIFO data.
+
+Keepalived preserves script results by name on reload; generation-specific script
+names are required alongside stable instance names. Missing/unusable scripts can
+be removed from tracking, so the exact root-owned helper and unprivileged local
+account are mandatory preflight/start/reload prerequisites. VRRP accept mode and
+no VMAC avoid a second firewall writer in this profile. The binary honors TMPDIR
+for its JSON dump; the native lab reads that private directory, not a guessed
+world-writable /tmp path. Installed-unit dump access/freshness and whole-appliance
+lifecycle proof remain pending. A role snapshot is never treated as proof of
+kernel VIP ownership without an independent address observation.

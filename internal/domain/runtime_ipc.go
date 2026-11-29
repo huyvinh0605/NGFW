@@ -5,16 +5,17 @@ import "time"
 const RuntimeIPCProtocolVersion uint16 = 3
 
 type SessionQuery struct {
-	SourceIP        string       `json:"source_ip,omitempty"`
-	DestinationIP   string       `json:"destination_ip,omitempty"`
-	Protocol        uint8        `json:"protocol,omitempty"`
-	SourceZone      string       `json:"source_zone,omitempty"`
-	DestinationZone string       `json:"destination_zone,omitempty"`
-	State           SessionState `json:"state,omitempty"`
-	Decision        Decision     `json:"decision,omitempty"`
-	TupleView       string       `json:"tuple_view,omitempty"`
-	Page            int          `json:"page,omitempty"`
-	PageSize        int          `json:"page_size,omitempty"`
+	SourceIP        string         `json:"source_ip,omitempty"`
+	DestinationIP   string         `json:"destination_ip,omitempty"`
+	Protocol        uint8          `json:"protocol,omitempty"`
+	SourceZone      string         `json:"source_zone,omitempty"`
+	DestinationZone string         `json:"destination_zone,omitempty"`
+	State           SessionState   `json:"state,omitempty"`
+	Decision        Decision       `json:"decision,omitempty"`
+	TupleView       string         `json:"tuple_view,omitempty"`
+	ConnectionType  ConnectionType `json:"connection_type,omitempty"`
+	Page            int            `json:"page,omitempty"`
+	PageSize        int            `json:"page_size,omitempty"`
 }
 
 type SessionPage struct {

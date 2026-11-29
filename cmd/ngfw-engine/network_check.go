@@ -44,7 +44,11 @@ func verifyNetworkCommand(ctx context.Context, stateDir string, runner dataplane
 	return 0
 }
 
-func monitorNetwork(ctx context.Context, controller *dataplane.Controller, logger *slog.Logger) {
+func monitorNetwork(ctx context.Context, controller *dataplane.Controller, logger *slog.Logger, wrapped ...func(context.Context) (bool, error)) {
+	maintain := controller.MaintainNetwork
+	if len(wrapped) != 0 {
+		maintain = wrapped[0]
+	}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	lastError := ""
@@ -54,7 +58,7 @@ func monitorNetwork(ctx context.Context, controller *dataplane.Controller, logge
 			return
 		case <-ticker.C:
 			checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			repaired, err := controller.MaintainNetwork(checkCtx)
+			repaired, err := maintain(checkCtx)
 			cancel()
 			if err != nil {
 				if err.Error() != lastError {

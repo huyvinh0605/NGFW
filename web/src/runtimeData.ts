@@ -1,3 +1,4 @@
+import { inspectNetworkShape } from "./networkServices/model";
 import type {
   AuditEntry,
   ConfigExport,
@@ -249,6 +250,7 @@ export function normalizeSession(value: unknown, index = 0): Session | null {
 	const inspectionConfidence = inspection?.application.confidence === "VERIFIED" ? 1 : inspection?.application.confidence === "HIGH" ? 0.9 : inspection?.application.confidence === "MEDIUM" ? 0.6 : inspection?.application.confidence === "LOW" ? 0.3 : 0;
   const runtimeOriginal = original ? { ...original } : undefined;
   const runtimeReply = reply ? { ...reply } : undefined;
+  const connectionType = stringValue(valueAt(record, "connection_type")).toUpperCase();
   return {
     id,
     client_ip: clientIP,
@@ -258,6 +260,8 @@ export function normalizeSession(value: unknown, index = 0): Session | null {
     protocol: protocolName(valueAt(record, "protocol") ?? original?.protocol),
     source_zone: stringValue(valueAt(record, "source_zone"), "unknown"),
     destination_zone: stringValue(valueAt(record, "destination_zone"), "unknown"),
+    connection_type: connectionType === "FORWARD" || connectionType === "IN" || connectionType === "OUT"
+      ? connectionType : undefined,
     start_time: validTimestamp(valueAt(record, "start_time")) || validTimestamp(valueAt(record, "created_at")),
     last_seen: validTimestamp(valueAt(record, "last_seen")) || validTimestamp(valueAt(record, "last_observed_at")),
     tcp_state: sessionState(valueAt(record, "tcp_state") ?? valueAt(record, "state")),
@@ -354,7 +358,7 @@ function normalizeInterface(value: unknown, index: number): InterfaceConfig | nu
     name: stringValue(valueAt(record, "name"), stringValue(valueAt(record, "id"), `Interface ${index + 1}`)),
     system_name: stringValue(valueAt(record, "system_name"), "unknown"),
     mac_address: stringValue(valueAt(record, "mac_address")) || undefined,
-    zone_id: stringValue(valueAt(record, "zone_id"), "unknown"),
+    zone_id: stringValue(valueAt(record, "zone_id")),
     mode: stringValue(valueAt(record, "mode"), "L3"),
     ipv4_addresses: stringArray(valueAt(record, "ipv4_addresses")),
     ipv6_addresses: stringArray(valueAt(record, "ipv6_addresses")),
@@ -491,6 +495,7 @@ function emptyConfig(): NGFWConfig {
 function normalizeConfig(value: unknown): NGFWConfig | null {
   const source = objectValue(value);
   if (!source) return null;
+  if (!inspectNetworkShape(source.network_services).valid) return null;
   // Configuration is editable state, unlike best-effort telemetry. Never
   // turn an incomplete response or a malformed entry into a smaller config
   // that could be saved over the authoritative Candidate. Go nil slices

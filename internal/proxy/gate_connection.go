@@ -78,6 +78,7 @@ type GateConnectionHandler struct {
 	Authorizer          ConnectionAuthorizer
 	HTTPGate            HTTPConnectionGate
 	CA                  *inspection.MITMCA
+	inboundTLS          map[domain.InboundTLSBinding]inboundTLSMaterial
 	DialContext         func(context.Context, string, string) (net.Conn, error)
 	ClientHelloBytes    int
 	ClientHelloTimeout  time.Duration
@@ -159,7 +160,7 @@ func (handler *GateConnectionHandler) ServeProxyConnection(ctx context.Context, 
 		}
 		return handler.HTTPGate.ServeHTTPConnection(ctx, downstream, value, decision)
 	case domain.TLSGateDecrypt:
-		if handler.HTTPGate == nil || handler.CA == nil {
+		if handler.HTTPGate == nil {
 			return ErrGateHandlerMissing
 		}
 		return handler.serveDecrypted(ctx, downstream, value, decision, buffered)
@@ -173,6 +174,9 @@ func validateConnectionDecision(value ConnectionContext, decision domain.ProxyCo
 		return ErrGateDecisionInvalid
 	}
 	if value.TLS && decision.Action == domain.TLSGateInspectHTTP || !value.TLS && (decision.Action == domain.TLSGateMetadataOnly || decision.Action == domain.TLSGateDecrypt) {
+		return ErrGateDecisionInvalid
+	}
+	if decision.InboundTLSBinding.Enabled() && (decision.Action != domain.TLSGateDecrypt || decision.FailMode != domain.GateFailClose) {
 		return ErrGateDecisionInvalid
 	}
 	return nil
@@ -245,7 +249,27 @@ func (connection *replayConn) Read(target []byte) (int, error) {
 
 func (handler *GateConnectionHandler) serveDecrypted(ctx context.Context, downstream net.Conn, value ConnectionContext, decision domain.ProxyConnectionDecision, buffered []byte) error {
 	wrapped := &replayConn{Conn: downstream, buffer: bytes.NewReader(buffered)}
-	secure := tls.Server(wrapped, handler.CA.TLSConfig([]string{"h2", "http/1.1"}))
+	protocols := []string{"h2", "http/1.1"}
+	var tlsConfig *tls.Config
+	if binding := decision.InboundTLSBinding; binding.Enabled() {
+		material, ok := handler.inboundTLS[binding]
+		if !ok {
+			return errInboundCertificate
+		}
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: protocols, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if !matchesInboundHost(hello.ServerName, binding.InboundServerName) ||
+				!usableInboundLeaf(material.certificate.Leaf, binding.InboundServerName, time.Now()) {
+				return nil, errInboundCertificate
+			}
+			return &material.certificate, nil
+		}}
+	} else {
+		if handler.CA == nil {
+			return ErrGateHandlerMissing
+		}
+		tlsConfig = handler.CA.TLSConfig(protocols)
+	}
+	secure := tls.Server(wrapped, tlsConfig)
 	defer secure.Close()
 	timeout := handler.TLSHandshakeTimeout
 	if timeout <= 0 || timeout > 30*time.Second {

@@ -1,0 +1,50 @@
+{
+  "interfaces": [
+    {"id":"wan0","name":"WAN 1","system_name":"eth0","zone_id":"wan","mode":"L3","admin_state":true,"ipv4_addresses":["192.0.2.2/24"],"ipv6_addresses":[],"mtu":1500},
+    {"id":"wan1","name":"WAN 2","system_name":"eth3","zone_id":"wan","mode":"L3","admin_state":true,"ipv4_addresses":["198.18.0.2/24"],"ipv6_addresses":[],"mtu":1500},
+    {"id":"lan0","name":"LAN","system_name":"eth1","zone_id":"lan","mode":"L3","admin_state":true,"ipv4_addresses":["10.10.0.1/24"],"ipv6_addresses":[],"mtu":1500},
+    {"id":"mgmt0","name":"MGMT","system_name":"eth2","zone_id":"mgmt","mode":"MANAGEMENT","admin_state":true,"ipv4_addresses":["192.168.100.1/24"],"ipv6_addresses":[],"mtu":1500}
+  ],
+  "zones":[{"id":"wan","name":"WAN","description":""},{"id":"lan","name":"LAN","description":""},{"id":"mgmt","name":"MGMT","description":""}],
+  "routes":[], "nat_rules":[], "policies":[], "security_profiles":[],
+  "max_sessions":50000,"max_events_queue":10000,"max_http_body_inspection":65536,"max_http_header_size":32768,"max_url_length":8192,"max_ml_input_length":65536,"ml_timeout_millis":200,"request_inspection_timeout_millis":2000,"default_deny":true,
+  "network_services":{
+    "schema":1,"enabled":false,
+    "routing":{
+      "enabled":true,"router_id":"192.0.2.2","zone_id":"wan","reachable_prefixes":["203.0.113.0/24"],
+      "policy":{
+        "prefix_lists":[
+          {"id":"remote","entries":[{"sequence":10,"action":"PERMIT","prefix":"203.0.113.0/24","min_length":24,"max_length":32}]},
+          {"id":"local","entries":[{"sequence":10,"action":"PERMIT","prefix":"10.10.0.0/24"}]}
+        ],
+        "route_maps":[
+          {"id":"in","entries":[{"sequence":10,"action":"PERMIT","prefix_list_id":"remote","local_preference":0,"med":0},{"sequence":20,"action":"DENY"}]},
+          {"id":"out","entries":[{"sequence":10,"action":"PERMIT","prefix_list_id":"local","prepend_local_as":1}]},
+          {"id":"ospf-out","entries":[{"sequence":10,"action":"PERMIT","prefix_list_id":"local"}]}
+        ]
+      },
+      "ospf":{"enabled":true,"max_paths":0,"default_originate":false,"default_route_map":"ospf-out","interfaces":[
+        {"interface_id":"wan0","area":"0.0.0.0","passive":false,"network_type":"POINT_TO_POINT","cost":0,"hello_seconds":0,"dead_seconds":0,"auth_secret_ref":"ospf@v1","auth_key_id":1,"bfd_profile_id":"fast"},
+        {"interface_id":"lan0","area":"0.0.0.0","passive":null,"network_type":"","cost":0,"hello_seconds":0,"dead_seconds":0}
+      ],"redistribute":[{"source":"CONNECTED","route_map_id":"ospf-out"}]},
+      "bgp":{"enabled":true,"local_asn":65000,"max_paths":2,"networks":["10.10.0.0/24"],"neighbors":[
+        {"id":"peer1","address":"192.0.2.1","remote_asn":65001,"interface_id":"wan0","update_source":"192.0.2.2","shutdown":false,"auth_secret_ref":"bgp@v1","bfd_profile_id":"fast","address_family":{"family":"IPV4_UNICAST","import_route_map":"in","export_route_map":"out","maximum_prefixes":0,"default_originate":false,"default_route_map":"out","retain_received_routes":true}},
+        {"id":"peer2","address":"198.18.0.1","remote_asn":65001,"interface_id":"wan1","update_source":"198.18.0.2","shutdown":false,"bfd_profile_id":"fast","address_family":{"family":"IPV4_UNICAST","import_route_map":"in","export_route_map":"out","maximum_prefixes":256,"default_originate":false,"retain_received_routes":false}}
+      ],"redistribute":[{"source":"CONNECTED","route_map_id":"out"}]},
+      "bfd":{"enabled":true,"profiles":[{"id":"fast","transmit_ms":0,"receive_ms":0,"multiplier":0}],"peers":[{"id":"bfd-peer","address":"192.0.2.1","local_address":"192.0.2.2","interface_id":"wan0","profile_id":"fast"}]}
+    },
+    "wan":{"enabled":true,"mode":"FRR_ECMP","paths":[{"id":"uplink1","interface_id":"wan0","neighbor_id":"peer1"},{"id":"uplink2","interface_id":"wan1","neighbor_id":"peer2"}],"prefixes":["203.0.113.0/24"],"health_checks":[{"path_id":"uplink1","address":"203.0.113.20","port":443,"interval_ms":0,"timeout_ms":0,"rise":0,"fall":0}]},
+    "load_balancer":{
+      "enabled":false,"max_connections":0,"tls_min_version":"TLS12","log_level":"INFO","timeouts":{"connect_ms":0,"client_ms":0,"server_ms":0,"check_ms":0},
+      "backends":[{"id":"web","mode":"HTTP","algorithm":"ROUND_ROBIN","connect_timeout_ms":0,"server_timeout_ms":0,"servers":[{"id":"server1","address":"10.10.0.10","port":18081,"weight":0,"max_connections":0,"proxy_protocol":"OFF"}],"health":{"kind":"HTTP","port":0,"uri":"/health","expected_status":0,"interval_ms":0,"rise":0,"fall":0},"tls":{"enabled":true,"ca_ref":"backend-ca@v1","server_name":"backend.lab.test"}}],
+      "services":[
+        {"id":"plain","listen_address":"10.10.0.1","port":18080,"mode":"HTTP","tls_mode":"NONE","backend_id":"web","access":{"source_zones":["lan"],"source_cidrs":["10.10.0.0/24"],"inspection_mode":"DELIVERY_ONLY"},"rules":null,"redirect_https_service_id":"secure","client_timeout_ms":0,"log":false},
+        {"id":"secure","listen_address":"10.10.0.1","port":18443,"mode":"HTTP","tls_mode":"TERMINATE","certificate_ref":"web@v1","backend_id":"web","access":{"source_zones":["lan"],"source_cidrs":["10.10.0.0/24"],"inspection_mode":"DELIVERY_ONLY"},"rules":[{"priority":10,"host":"web.lab.test","sni":"web.lab.test","path_prefix":"/api","backend_id":"web"}],"log":true}
+      ]
+    },
+    "ha":{"enabled":false,"groups":[
+      {"id":"vip1","interface_id":"wan0","vrid":51,"addresses":["192.0.2.254/24"],"local_address":"192.0.2.2","peers":["192.0.2.3"],"priority":0,"preempt":true,"preempt_delay_seconds":0,"advert_seconds":0,"track_interfaces":["wan1"],"track_subsystems":["FRR"]},
+      {"id":"vip2","interface_id":"wan1","vrid":52,"addresses":["198.18.0.254/24"],"local_address":"198.18.0.2","peers":["198.18.0.3"],"priority":0,"preempt":true,"preempt_delay_seconds":0,"advert_seconds":0,"track_interfaces":null,"track_subsystems":["FRR"]}
+    ],"sync_groups":[{"id":"pair","members":["vip1","vip2"]}]}
+  }
+}

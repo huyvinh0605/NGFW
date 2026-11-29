@@ -4,6 +4,14 @@ All new symbols in this document are **PROPOSED NEW**. Existing symbols to MODIF
 are explicitly identified in the file plan. This is a specification, not Go
 implementation. Module import prefix remains `github.com/kltngfw/ngfw`.
 
+2026-11-17 implementation checkpoint: optional root/domain/status DTOs, strict
+clone/decoding, validators, execution/artifact boundaries, WAL/coordinator first
+implementation, FRR lifecycle/native JSON decoders and routed-zone mapping now
+exist. Ownership, scoped nft admission and local readiness now have concrete
+adapters and isolated native tests. Remaining adapters, API/UI and production
+assembly remain incomplete. M5_EXECUTION_MAP records exact
+per-task status; definitions below remain normative where not yet implemented.
+
 ## 1. Configuration envelope and common rules
 
 MODIFY `domain.Config`: append `NetworkServices *NetworkServicesConfig
@@ -29,6 +37,12 @@ VRF/IPv6/weighted/PBR fields cannot be silently discarded by ordinary Go JSON.
 `CloneNetworkServices(*NetworkServicesConfig) *NetworkServicesConfig` deep-copies
 all pointers/maps/slices. Nil in -> nil out. Config manager and activation snapshot
 clone boundaries must retain that isolation.
+
+Compatibility gate: authenticate the old persisted M4 activation snapshot and
+its Config/matcher hashes with the new binary before a deployment. M5 metadata
+must not add fields to the existing connectivity Rule/proxy matcher wire format.
+Nil M5 preserves legacy JSON exactly. Clones preserve nil versus explicit empty
+slices and optional false/zero values; they do not inject effective defaults.
 
 Notation in tables: R required when section enabled; O optional; `0→N` means
 effective default N, without changing stored JSON. Enum values are exact strings.
@@ -101,7 +115,7 @@ OSPFv3 is evaluated but has **no accepted v1 config structure**.
 | BGPAddressFamily.Family | string / `family` | R IPV4_UNICAST | Other families rejected. |
 | ImportRouteMap | string / `import_route_map` | R | Existing map; generated ownership/reachable-prefix guard also applies. |
 | ExportRouteMap | string / `export_route_map` | R | Existing map; export only explicit authorized local/redistributed prefixes. |
-| MaximumPrefixes | uint32 / `maximum_prefixes` | O 0→256 | 1..4096; configured table-wide cap4096. |
+| MaximumPrefixes | uint32 / `maximum_prefixes` | O 0→256 | 1..4096; configured table-wide cap4096. With received-route retention, counts all received prefixes (including policy rejects) using native `force`; otherwise counts accepted prefixes. |
 | DefaultOriginate | bool / `default_originate` | O false | Conditional default advertisement only. |
 | DefaultRouteMap | string / `default_route_map,omitempty` | R iff originate | Explicit route condition/map; no unconditional always. |
 | RetainReceivedRoutes | bool / `retain_received_routes` | O false | Enables bounded inbound soft-reconfiguration for pre-policy status; cap<=1024 when true. |
@@ -165,6 +179,9 @@ route-map bodies is forbidden.
 | IntervalMS | uint32 / `interval_ms` | O0→3000 | 1000..60000. |
 | TimeoutMS | uint32 / `timeout_ms` | O0→1000 | 100..5000 and <interval. |
 | Rise / Fall | uint8 / `rise`, `fall` | O0→2 / 0→3 | 1..10 consecutive results; bounded counters. |
+
+FRR_ECMP requires explicit BGP.MaxPaths >=2; stored zero still means one and
+must not be accepted as an effective multipath configuration.
 
 Source IP is the peer UpdateSource; bind to its device and source address. Create
 a fresh TCP socket per attempt and set SO_BINDTODEVICE once before connect; never
@@ -241,15 +258,15 @@ VRFConfig and generic PBR structures are deliberately absent from this core sche
 | VRID | uint8 / `vrid` | R1..255 | Zero invalid. |
 | Addresses | []string / `addresses` | R1..8 | IPv4 CIDRs in connected subnet, distinct from all ordinary addresses/foreign live owners. |
 | LocalAddress | string / `local_address` | R | Ordinary local IPv4 source on interface. |
-| Peers | []string / `peers` | R1..3 | Distinct nonlocal IPv4 sources in same connected subnet. |
+| Peers | []string / `peers` | R1..3 | Distinct nonlocal IPv4 sources in same connected subnet; never a managed VIP of any group. |
 | Priority | uint8 / `priority` | O0→100 | 1..254; owner255 excluded. |
 | Preempt | bool / `preempt` | O false | false renders nopreempt. |
 | PreemptDelaySeconds | uint16 / `preempt_delay_seconds` | O0 | 0..1000; nonzero requires Preempt. |
 | AdvertSeconds | uint8 / `advert_seconds` | O0→1 | 1..10. |
-| TrackInterfaces | []string / `track_interfaces` | O[] | Existing IDs, no scripts; group interface always tracked. |
-| TrackSubsystems | []string / `track_subsystems` | O[] | ENGINE always implicit; FRR/HAPROXY only if corresponding feature enabled. |
+| TrackInterfaces | []string / `track_interfaces` | O[] <=32 | Existing IDs, no scripts; group interface always tracked. |
+| TrackSubsystems | []string / `track_subsystems` | O[] <=3 | ENGINE/M1 always implicit; FRR/HAPROXY only if corresponding feature enabled. |
 | VRRPSyncGroup.ID | string / `id` | R | Unique. |
-| Members | []string / `members` | R2..8 | Existing groups, no duplicate membership; compatible preemption/advert/health settings. |
+| Members | []string / `members` | R2..8 | Existing groups, no duplicate membership; equal effective local priority and compatible preemption/advert/normalized health settings. |
 
 No VRRP password field: core VRRPv3 profile has no shared-password security claim.
 Peer allowlists protect protocol admission; network isolation remains necessary.
@@ -379,10 +396,18 @@ Constructors validate dependencies and return `(*Backend,error)`; they do no IO.
 |---|---|---|---|---|
 | FRR | Deterministic integrated config; `vtysh -C -f <staged>`; `frr-reload.py --test <staged>` only a bounded delta preview, secrets suppressed | Fixed `/usr/lib/frr/frr-reload.py --reload <staged>` profile using its pinned confdir/rundir; no `--overwrite` or `write memory`; verify actual daemon config has zero allowed delta | `show ip ospf neighbor/interface/route json`; `show bgp ipv4 unicast summary json`; bounded peer `routes`/`advertised-routes` JSON; `show bfd peers json`; `show ip route json` | Reload previous desired artifact; `Reserve` installs generated zebra prefix guard and waits for targeted kernel readback; no learned-route replay |
 | HAProxy | `/usr/sbin/haproxy -c -f <staged>` + secret/socket checks | Publish journaled active artifact; fixed unit master-worker USR2 reload; verify new worker/socket/stats | Unix `show schema json`, `show info json`, `show stat json`; pinned field-name decoder | Previous artifact reload with closed admission; old worker drains within bound; active connections not recoverable |
-| Keepalived | `/usr/sbin/keepalived --config-test -f <staged>`; every nonzero exit fails | Fixed unit reload after artifact publication; readiness false during changed groups | FIFO grammar `INSTANCE/GROUP "id" STATE priority`; JSON v2 snapshot via pinned `--signum=JSON` and PID-safe systemd signaling; verify VIP addresses | Previous config, no forced role. Remove only owned config/expired artifacts; Keepalived withdraws VIP |
+| Keepalived | `/usr/sbin/keepalived --config-test -P -f <staged>` via the pinned preflight unit. That unit holds SETUID/SETGID for the native script check. Every nonzero exit or diagnostic fails. | Fixed unit reload after artifact publication; verified closed guard and explicit fresh unready record required | FIFO grammar `INSTANCE/GROUP "id" STATE priority`; JSON v2 via pinned `--signum=JSON`, pidfd pinned to systemd MainPID/cgroup v2; require generation-specific script and kernel VIP agreement | Previous desired config, no forced role. Keepalived alone withdraws VIP; verify union of old/target addresses after disable/restore |
 | IPVS optional | Same syntax validator with checker-only config | Separate checker-only unit; exclusive virtual tuples | Generic-netlink IPVS observation through pinned adapter; no console scraping | Previous virtual-server desired config; do not restore saved live connection table |
 
 Tool paths are package profile constants checked at T01, not portable guarantees.
+The FRR implementation mirrors only current native hostname and IPv4/IPv6
+forwarding contexts into its temporary live input, so the whole-config vendor
+diff does not delete host/M1 settings. They never enter Candidate or the desired
+artifact. Native daemon/vtysh hostnames are preserved; no route/policy context is
+exempted. The lab checks live delta and forwarding values. Default-only commands
+omitted by 8.4.4 show-running are omitted in rendered intent. Pinned Python
+SyntaxWarning is suppressed separately from execution failures. The namespace
+transport test does not replace installed unit/permission/capability proof.
 FRR `--test` does not guarantee live semantic validity. Missing required command/
 JSON fields returns `CAPABILITY_UNSUPPORTED`; no fallback to human table parsing.
 Status decoders ignore additive unknown fields but reject missing required keys,
@@ -393,8 +418,52 @@ Keepalived JSON dump has a build-defined temporary location. T01 records that
 location; a **service-only bind mount** maps it into `/run/ngfw-m5/keepalived/dump`,
 visible to the engine without reading a world-writable `/tmp` file. Precreate the
 file root-owned 0600; require a new mtime/inode-safe completed JSON parse after
-signal. No `setns` or SYS_ADMIN in the engine. If this profile is unavailable,
-Keepalived capability fails; do not guess state from a missing FIFO event.
+signal. The reader requires changed inode/mtime/ctime metadata and two identical
+complete reads within three seconds, checks process liveness before/after IO,
+then reads the kernel. A write race retries within the deadline. A role transition
+can straddle JSON/kernel reads; activation waits for convergence with a deadline.
+`Applied` requires the exact generation in `track_script`; FAULT without a VIP
+can be applied but non-operational. `LastTransition` stays absent until a trusted
+transition source exists. No FIFO event or historical MASTER is replay authority.
+
+The signal target is the fixed unit's MainPID, pinned by pidfd, `/proc/PID/stat`
+start ticks and unit-matching cgroup v2 membership. The source rechecks unit
+identity and never uses a reusable numeric PID for signaling. Binary/unit hashes
+belong to the installed profile; do not require `/proc/PID/exe` or add SYS_PTRACE
+to the engine. Same-UID root with only NET_ADMIN was measured in the native lab;
+actual installed unit/proc/mount restrictions still require T25 proof. No `setns`
+or SYS_ADMIN in the engine. If this profile is unavailable, Keepalived capability
+fails; do not guess state from a missing FIFO event or use a raw kill fallback.
+
+Keepalived `Monitor.Configure(Config, Generation)` binds a detached HA intent and
+full-Config digest without IO; `Run(ctx)` explicitly owns one FIFO drainer and
+serial snapshots. Assembly supplies a read-only accepted-Running authority
+callback including generation, full-config digest and InFlight. It is checked
+before and after each snapshot. Reconfiguration cancels the old generation and
+discards its late result. Disable stops all source IO; Status never starts tools.
+
+`Monitor.Status(ctx)` returns a deep copy of bounded current state. Cache age is
+at most 5s from snapshot request start; expiry, stop or invalidation returns
+UNKNOWN and clears role/VIP/applied/operational assertions. Periodic snapshots
+run every 2s after completion; FIFO hints can advance that to 1s after completion,
+with one wake-up slot and no overlapping refresh. A snapshot has a 3s deadline,
+including the backend lifecycle-mutex wait. The worker joins its drainer on exit.
+
+The fixed FIFO must be root-owned 0600, one link, a named pipe, on protected
+ancestors, with descriptor/path inode agreement and an exclusive reader flock.
+The observer never creates a pipe or opens a writer to hide EOF. One nonblocking
+read consumes at most 4096 bytes, each line at most 4096 bytes, each batch at most
+128 decoded records; overflow discards through LF and requests resnapshot. One
+drainer has a 50ms pace and bounded 100ms poll. Malformed/foreign messages, file
+replacement and reconnect invalidate observations until JSON/kernel recovers.
+
+FIFO has no generation or trustworthy event timestamp, so it only wakes a
+resnapshot. Its claimed role never becomes the cached role; LastTransition stays
+absent unless a separate trusted source provides it. `FIFOState=CONNECTED` means
+an eligible pipe descriptor is open, not that its writer or HA role is proven.
+Fresh JSON/kernel can recover state even while FIFO is absent/silent. Only
+saturating scalar diagnostics and latest status remain in memory; there is no
+retained FIFO/global RuntimeEvent history. Worker assembly remains a T08 task.
 
 ## 4. Validators and transaction contracts
 
@@ -461,12 +530,13 @@ Prepare artifacts expire after 5 minutes unless referenced by WAL. Apply rejects
 different target digest under a prepared generation. Total commit budget 120s;
 compensation uses a separate bounded 60s context after caller cancellation.
 
-Existing IPC mutation timeout is 60s and API HTTP WriteTimeout is 95s; neither
-can carry that budget. PROPOSED capability `config_mutation_timeout_ms:190000`
+Default IPC mutation timeout is 60s and API HTTP WriteTimeout is 95s; neither
+can carry that budget. Implemented capability `config_mutation_timeout_ms:190000`
 negotiates a longer deadline for config commit/rollback only in a paired M5 build.
 Other mutations/queries retain existing limits. The client caches negotiation;
 an old server keeps 60s and cannot accept an M5 Candidate. The new server applies
-190s only to those two operations when its M5 optional interface is installed.
+190s only to those two operations when its M5 optional interface explicitly
+advertises the validated capability. Mere read-only interface support is insufficient.
 API commit/rollback use Go ResponseController.SetWriteDeadline at 200s for that
 capability; frontend mutation requests use 205s. API's default 95s remains for
 other requests. Record this intentional timing-only compatibility change. A lost
@@ -474,8 +544,20 @@ reply is not authorization to submit a new operation ID; retrieve Running/status
 or retry the same operation ID. Compensation may outlive a disconnected HTTP
 client and remains serialized by the engine activation gate.
 
-Control-plane admission is also engine-owned. PROPOSED
-`CompileNetworkServiceGuard(config, readiness, serviceUID)` renders only
+Implementation checkpoint 2026-11-18: schema/feature negotiation, cached endpoint
+identity checks around dialing, server-side capability recheck, HTTP deadline
+failure-before-mutation audit and frontend budgets are coded. Empty operation IDs
+are rejected on the paired mutation path. A local HTTP/Unix test holds apply for
+80ms under a20ms default HTTP write timeout and verifies that negotiated response
+and190s engine context survive. Lost-reply tests verify no automatic retry and
+Running/same-ID recovery using the existing receipt path within one engine process.
+Receipt durability across engine restart and full M5 recovery still require T08
+acceptance. The new checkpoint was tested on Windows and Linux cross-built;
+Linux/race/VM tests for this source were not run. The serving engine remains
+unassembled and rejects nonnil M5 activation.
+
+Control-plane admission is also engine-owned. Implemented standalone
+`nftguard.CompileNetworkServiceGuard(previous, target, generation, open, serviceUID)` renders only
 `inet ngfw_m5_services`: scoped INPUT guards for HAProxy tuples, BGP TCP/179 from
 configured single-hop peers, OSPF IP protocol89 on explicit non-passive interfaces
 (same-link source subnet and TTL1), BFD UDP/3784 from configured peers (TTL255),
@@ -497,10 +579,25 @@ external drop. New/changed service tuples stay closed until verified. A generati
 change atomically replaces this one table, never flushes the M1 table. Turning off
 a feature first stops its listener/daemon, then removes its exact guard scope.
 
+The current conservative transition guard closes all selected M5 INPUT, including
+existing control connections, over the previous/target scope union. This can
+interrupt an adjacency until publication/verification; it is not a promise to
+preserve existing M5 TCP sessions across activation. Authorized backend/check
+egress and conntrack-proven listener replies remain UID-scoped during staging.
+OSPF with BFD requires explicit BFD or BGP-BFD endpoints on each selected link;
+other discovered OSPF neighbors are not automatically admitted for BFD.
+Only a matching private WAL authorizes Apply/Restore. Exact compiled readback
+must match accepted/WAL artifacts; the table name or owner comment alone is not
+ownership. Opening requires exact current Running generation/config. Native
+nft 1.0.9 readback omits redundant protocol/family predicates and prints numeric
+ct direction/state; the compiler emits that equivalent bounded representation.
+
 `dataplane.NetworkOwnership.PreparePlan(ctx, previous, desired, operations)` returns
 validated operations with exact route provenance clauses; nil means current legacy
-behavior. `NetworkOperation` adds `RouteClaim *RouteMutation` (ID, action, full
-typed route key) only for route operations. The guard uses this metadata rather
+behavior. `NetworkOperation` adds `RouteMutation *RouteMutation` (route ID, action,
+family, prefix, gateway, interface name and metric) as compiler metadata. The
+hook resolves the observed ifindex and emits `RouteClaim *resources.RouteClaim`
+with the verified protocol. The guard uses this metadata rather
 than parsing human Description or freeform command strings. `Controller` gets a
 read-only `CurrentActivationSnapshot() (ActivationSnapshot,bool)` clone accessor
 for the outer journal. Existing restore/apply/finalize functions remain authoritative.
@@ -512,8 +609,15 @@ Shared support types (PROPOSED, typed contract rather than vendor data):
   Protocol uint8; Generation uint64`. Owner enum is SENTINEL_MANAGED,
   EXTERNAL_DAEMON_MANAGED, KERNEL_RUNTIME, OBSERVED_ONLY. A manifest never turns an
   unmatched kernel object into an owned one merely by naming its prefix.
-- `dataplane.RouteMutation`: `RouteID string; Action RouteAction; Key resources.RouteKey`;
-  RouteAction is UPSERT/DELETE; NetworkOwnership uses typed operations, not string parsing.
+- Implemented `dataplane.RouteMutation`: route ID, action `replace`/`del`, family,
+  prefix/gateway/interface name and metric. The private operation metadata is
+  not added to persisted Route JSON or the matcher wire format.
+- `networkservices.OwnershipPlan`: schema, previous/target generation and config
+  digest, previous/target enabled flags, exact previous/target claims and their
+  reservation union. Previous claims retain the observed original protocol for
+  compensation. Normal disable returns managed IPv4 routes to legacy boot
+  protocol 3. `OwnershipPlanner.Complete` retires disabled transaction state;
+  disabled M1 calls do not keep reading an M5 observer.
 - `ArtifactFile`: `Name string; Contents []byte; Mode uint32; Secret bool` (private
   memory only). ArtifactStore interface is Stage/Publish/Accepted/Accept/Prune with
   signatures in the file plan. Active and accepted pointers are distinct.
@@ -526,8 +630,18 @@ Shared support types (PROPOSED, typed contract rather than vendor data):
   Phase enum PREPARED/QUIESCED/RESERVED/LEGACY_APPLIED/EXTERNAL_APPLIED/
   PUBLISHED/FINALIZED/COMPENSATING/RECOVERY_REQUIRED. Validate checksum and refs
   on load; Running file decides whether publication occurred, not this phase alone.
-- `SysctlLeaseRecord`: `Key,Before,Applied string; Generation uint64`;
-  readiness `ReadyRecord`: `BootID string; Generation uint64; WrittenAt time.Time;
+- T15 concrete `wan.LeaseReceipt`: schema, boot ID, generation, intent digest,
+  observed global rp_filter and 3..5 `wan.SysctlLeaseRecord` entries. Each entry
+  has allowlisted procfs-relative Key, Before/Applied and exact data-interface
+  ID/name/index/MAC/kind/parent. Generation is carried once by the receipt.
+  Detached Prepare has no live writes; Apply saves/fsyncs a checksummed private
+  WAL before writes; Verify consumes the exact ACTIVE receipt. Restore/Recover
+  compare all values before reversing, fence foreign drift/boot/link/global
+  changes and retain conflict evidence. A second generation is not adopted
+  implicitly. This adapter WAL is not yet integrated with ActivationRecord;
+  coordinated replacement, accepted-generation mapping and reboot recovery
+  remain required by T07/T08. Construction/disabled intent performs no sysctl IO.
+- Readiness `ReadyRecord`: `BootID string; Generation uint64; WrittenAt time.Time;
   MonotonicNS int64; Ready bool; Dependencies map[string]bool`. Only local helper
   consumes readiness; payload not a remote administrative interface. MonotonicNS
   uses CLOCK_BOOTTIME on both writer and helper. Publish checks generation equals
@@ -536,6 +650,15 @@ Shared support types (PROPOSED, typed contract rather than vendor data):
   <=5s and required dependencies. It takes nowMonotonicNS, not deserialized Go
   time.Time monotonic data (which JSON does not preserve). Publish false before
   the first affected mutation, even if the normal heartbeat interval has not elapsed.
+  Implemented under `internal/ha/readiness` with `cmd/ngfw-ha-health`; the helper
+  reads only fixed `/run/ngfw-m5/ha-ready.json`, requires a protected root-owned
+  0640 file, and checks the explicitly rendered generation/dependency allowlist.
+  Sink construction creates no timer/file. Only explicit Run starts 1s heartbeats.
+  Authority must be a consistent engine snapshot of accepted Running, verified M1
+  and activation state, without re-entering the coordinator mutex. Production
+  composition and installed unit/account proof remain pending. The renderer,
+  installed-profile verifier, native preflight and single-node sync/readiness
+  lab are implemented; full lifecycle/paired-appliance acceptance is still open.
 - `CommandPhase` is a fixed internal enum including PREPARE/SNAPSHOT/RESERVE/
   APPLY/VERIFY/FINALIZE_VERIFY/RESTORE/STATUS. Runner may export that enum as
   NGFW_M5_PHASE for command correlation; no Candidate string is allowed. Only
@@ -554,11 +677,41 @@ Shared support types (PROPOSED, typed contract rather than vendor data):
 
 ## 5. Status DTOs and API contracts
 
+Current-state health, peer/backend state and probe counters update bounded
+status snapshots in place. Polling/reconcile ticks and ordinary healthy/OFF
+initialization do not generate retained global RuntimeEvents. Explicit audit
+operations, security/enforcement and transaction/recovery failures retain their
+respective existing channels. Do not reintroduce the routine IN/OUT lifecycle
+events removed on 2026-11-17. These status caches are separate from the opt-in
+10-second per-session delta cache.
+
+WAN observers never write RuntimeStore directly. Real probe TCP traffic can
+still be observed by Linux conntrack as OUT; a fresh source/device-bound socket
+does not itself exempt packets from tracking. Do not claim zero conntrack or
+zero session RAM without a separately specified and tested exclusion mechanism.
+
 Every status record contains `id`, `generation`, `observed_at`, `stale`, `reason`.
 Whole responses also contain `schema:1`, `snapshot_id`, `snapshot_time`,
 `next_cursor`, `has_more`, `truncated`. Max page200; default50; max aggregate4096;
 cursor binds subsystem/filter/snapshot ID for 30s and returns `CURSOR_EXPIRED`
 after generation change, never mixes generations silently.
+
+Implemented read cache (`internal/networkservices/status`, T22 checkpoint
+2026-11-18) accepts one atomic generation with at most4096 rows/2MiB encoded and
+8KiB per row. It retains the current snapshot plus at most4 pinned snapshots and
+512 actually issued cursor tokens; client-rewritten filter/offset claims are
+rejected. A separate pin epoch prevents an expired token from reviving if the
+same unchanged snapshot is pinned again. Full capacity is explicit
+RESOURCE_EXHAUSTED (HTTP429); expired pins
+are reclaimed on subsequent read/publish/invalidation without a background timer.
+Each view has exact row kinds; peer RIB views bind `filter` to the configured peer
+ID and require matching BGP_ACCEPTED/ADVERTISED/RECEIVED provenance. An absent
+view is unavailable, not an empty success from another source. Summary has no rows.
+`load-balancer/servers` supplies the typed LBServerStatus view. Publish validates
+and detaches all data; reads return detached pages. Freshness is5s for HA and10s
+otherwise, measured from both snapshot and original row observation, never reset
+by republishing an old row. Stale health/VIP assertions are cleared while a
+RECOVERY_REQUIRED state is preserved. No call starts tools, workers or events.
 
 | DTO | Exact additional typed fields (JSON names equal snake_case) |
 |---|---|
@@ -567,14 +720,26 @@ after generation change, never mixes generations silently.
 | OSPFInterfaceStatus | interface_id,area,state,network_type string; passive bool; cost uint16; neighbor_count uint32 |
 | BGPNeighborStatus | address,interface_id,state string; local_asn,remote_asn uint32; uptime_seconds,accepted_prefixes,advertised_prefixes uint64; received_prefixes *uint64 (nil unavailable); shutdown bool |
 | BFDPeerStatus | local_address,address,interface_id,state string; transmit_ms,receive_ms uint32; multiplier uint8; last_transition time.Time |
-| RouteStatus | prefix,protocol,owner,interface_id,gateway string; table,metric uint32; selected,installed bool; nexthops []NextHopStatus; source enum SENTINEL_STATIC/KERNEL_CONNECTED/OSPF/BGP/FOREIGN/UNKNOWN |
+| RouteStatus | prefix,protocol,owner,interface_id,gateway string; table,metric uint32; metric_reported,selected,installed bool; nexthops []NextHopStatus; source enum SENTINEL_STATIC/KERNEL_CONNECTED/OSPF/BGP/FOREIGN/UNKNOWN plus peer view provenance BGP_ACCEPTED/BGP_ADVERTISED/BGP_RECEIVED |
 | NextHopStatus | gateway,interface_id string; weight uint16; active bool |
 | RoutingStatus | subsystem SubsystemStatus; neighbors/interfaces/bfd/routes typed slices above |
 | LoadBalancerStatus | subsystem; services []LBServiceStatus; backends []LBBackendStatus; servers []LBServerStatus |
 | LBServiceStatus | listen_address,mode,state,inspection_mode string; port uint16; active_connections,total_connections,requests uint64 |
 | LBBackendStatus | state,algorithm string; available_servers uint32; active_connections uint64 |
 | LBServerStatus | backend_id,address,health string; port uint16; active_connections,total_connections uint64; last_change time.Time |
-| WANStatus / WANPathStatus | mode string; paths []; path has interface_id,neighbor_id,bfd_state,probe_state string; selected bool; consecutive_successes/failures uint32; successes/failures uint64; last_transition time.Time |
+| WANStatus / WANPathStatus | mode string; paths []; path has interface_id,neighbor_id,bgp_state,bfd_state,probe_state,probe_reason string; selected,selection_known bool; selected_prefixes []string; consecutive_successes/failures uint32; successes/failures uint64; probe_observed_at,last_transition time.Time |
+
+WAN `selected` is any monitored prefix installed through that configured path;
+`selected_prefixes` states which ones. `selection_known=false` denotes incomplete
+or ambiguous FIB evidence. Selected paths come from IPv4 main-table BGP routes,
+not probe scores. Foreign/more-specific/weighted/unavailable nexthops are explicit
+unknown observations. Fresh protocol metadata requires the configured generation
+and <=10s age. A diagnostic probe DOWN does not remove a selected route. ECMP
+`Applied` requires an explicit verifier bound to the accepted lease; FRR's own
+Applied flag alone is insufficient. Configure cancels obsolete-generation probes;
+Observe joins at most four due probes under a 5s deadline, with interval jitter
+bounded to 10%. Assembly must call Observe from the status worker, not per HTTP
+request. Counters/current snapshots are bounded and do not append runtime events.
 | HAStatus / VRRPGroupStatus | subsystem; groups []; group has interface_id,state string MASTER/BACKUP/FAULT/STOP/UNKNOWN; vrid,priority uint8; addresses []string; vip_present bool; last_transition *time.Time; evidence_source string |
 | IPVSStatus optional | subsystem; virtual_servers []; each ID/protocol/address/port, real_servers[] with health/weight/active_connections/inactive_connections; no connection payloads |
 | NetworkServicesCapabilities | schema uint16; supported,available []string; probed bool; component_versions map[string]string; profile_digest string; limits map[string]uint64; config_mutation_timeout_ms uint32; unavailable_reasons []string; production_ready bool (false until acceptance) |
@@ -599,7 +764,7 @@ vrrp_group, optional virtual_server. Pointer types are the corresponding status
 rows above. Encoder/decoder reject kind/pointer mismatch. Summary views return
 Status plus zero or bounded summary items, never a raw vendor JSON body.
 
-PROPOSED optional `engineipc.NetworkServicesRuntimeService`:
+Implemented optional read interface `engineipc.NetworkServicesRuntimeService`:
 `NetworkServicesStatus(context.Context, domain.NetworkStatusQuery)
 (domain.NetworkStatusPage,error)` and
 `NetworkServicesCapabilities(context.Context) (domain.NetworkServicesCapabilities,error)`.
@@ -623,8 +788,59 @@ Configuration continues through existing full Candidate PUT, validation at
 `POST /api/v1/policies/rollback`. No public FRR/HAProxy/Keepalived mutation endpoint.
 No secret upload API in core; reference provisioning is a local admin action.
 
+Frontend checkpoint 2026-11-19: `#network-services` exposes the schema1 Candidate
+editor through the existing navigation and JSON-editor origin. Typed forms keep
+the full Config, patch only `network_services`, and preserve untouched nil/zero/
+false/unknown fields without inserting M5 into legacy configs. Future schema or
+unknown fields remain preserved by old editors and read-only in the M5 editor.
+Client validation covers bounds and configured references; the Go validators
+remain authoritative for topology, cross-feature policy and runtime preflight.
+
+Capability GET is explicit, authenticated, 2s-bounded and cancelled on page/token
+change; a valid schema1/190000 mutation capability is required for every populated
+subsystem, even if disabled. Availability/probed is distinct from compiled
+transaction support. Support is freshly checked before the normal Candidate PUT;
+no failed read or lost response automatically retries a write. Serving engine
+assembly still does not advertise this capability for unassembled M5.
+
+The editor keeps a dirty draft across prop/status refreshes, applies M5 to the
+latest known whole Candidate, and blocks a save when an observed M5 Candidate
+differs from its edit base. This is an optimistic UI fence, not an atomic
+server-side conditional PUT. Save/validate/commit are single-flight and activation
+is disabled until local edits are saved and server validation is current. A
+post-PUT configuration-read failure retains the draft and asks for confirmation
+through the existing refresh operation. No tools/status poll/session events are
+introduced by this editor; the typed operational page/pagination remain T24.
+
 Contract checkpoint: FINDINGS — exact core schema and interfaces defined; future
 types deliberately not exposed. DECISIONS — strict optional subtree/typed limits,
 capability negotiation and same Candidate lifecycle. UNRESOLVED — T01 installed
 profiles/VM evidence only. FILES/SOURCES ALREADY INSPECTED — cached ledgers.
 NEXT TARGETS — file/function cards and tasks implement these names, not replacements.
+# Routing delivery checkpoint — 2026-11-20
+
+User scope is routing-only. Explicit engine opt-in `NGFW_M5_ROUTING=1` composes
+the existing coordinator, concrete ownership/admission and lazy FRR provider.
+A recovered service installation grants only `supported: ["routing"]` and the
+190s mutation contract. A status reader by itself still grants no activation;
+all non-nil WAN/LB/HA subtrees remain rejected. Installed profile integrity is
+checked at native preflight; `production_ready` stays false pending acceptance.
+
+`ActivationRecord.previous_published` optionally retains one original WAL when
+restoring a published generation through the exact prior config at generation
+N+1. Its config/generation and dataplane artifact identities are authenticated;
+nested parents are rejected. Ordinary ownership planning still requires the
+finalized accepted manifest; published restoration alone may use the matching
+durable APPLIED/PUBLISHED/FINALIZED target claims. Startup follows authoritative
+Running, not the WAL phase. Successful acceptance drops the parent reference.
+
+The routing collector runs every5s, native observation budget4s, at most4096
+rows/2MiB across all views. RoutingStatus carries its adapter generation;
+stale-generation data is not relabeled. Readers remain cached, with existing
+10s freshness and cursor bounds. Desired FRR config is verified every15s using
+the durable accepted snapshot, independent of Prepare TTL. Peer DOWN alone
+does not cause reload. Reconcile/activation/M1 repair serialize; errors remain
+in-place state, not RuntimeStore/event history. Routing UI opens on demand,
+uses 50-row pages and separates applied config from operational readiness.
+
+The canonical contracts above remain authoritative for the rest of M5.

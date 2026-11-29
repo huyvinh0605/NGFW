@@ -13,6 +13,7 @@ import (
 // RequestGatePlan is a snapshot of the gate contract for one first-match
 // connectivity ALLOW. It is never a second policy evaluator.
 type RequestGatePlan struct {
+	domain.InboundTLSBinding
 	Enabled        bool                `json:"enabled"`
 	PolicyID       string              `json:"policy_id,omitempty"`
 	ProfileID      string              `json:"profile_id,omitempty"`
@@ -233,7 +234,8 @@ func CompileM4(c domain.Config, generation uint64) (Program, error) {
 			continue
 		}
 		program.requestGates[policy.ID] = RequestGatePlan{
-			Enabled: true, PolicyID: policy.ID, ProfileID: profile.ID,
+			InboundTLSBinding: profile.RequestGate.InboundTLSBinding,
+			Enabled:           true, PolicyID: policy.ID, ProfileID: profile.ID,
 			Generation: generation, TLSMode: profile.TLSMode,
 			FailMode:       profile.RequestGate.FailMode,
 			OversizeAction: profile.RequestGate.OversizeAction,

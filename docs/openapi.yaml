@@ -100,7 +100,23 @@ paths:
     delete:
       security: [{bearerAuth: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string}}]
-      responses: {'200': {description: Session terminated}}
+      responses:
+        '200':
+          description: Exact kernel conntrack state deleted and active snapshot closed; no active TCP reset is sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean, enum: [true]}
+                  data:
+                    type: object
+                    required: [session_id, terminated, conntrack_deleted, tcp_reset_sent]
+                    properties:
+                      session_id: {type: string}
+                      terminated: {type: boolean, enum: [true]}
+                      conntrack_deleted: {type: boolean, enum: [true]}
+                      tcp_reset_sent: {type: boolean, enum: [false]}
   /inspection/health:
     get:
       summary: M3 coordinator and sensor health

@@ -165,28 +165,26 @@ func TestInspectionSessionCallbackDoesNotBlockConntrackDuringActivation(t *testi
 	coordinator.EndActivation()
 }
 
-func TestInspectionRuntimePublishesHealthOnlyOnLogicalChange(t *testing.T) {
+func TestInspectionHealthIsCurrentSnapshotWithoutRetainedEvents(t *testing.T) {
 	runtime := NewRuntime(nil, connectivity.Program{}, 1, session.RuntimeLimits{MaxSessions: 4, MaxEventQueue: 16})
 	coordinator := NewInspectionRuntime(runtime, domain.DefaultInspectionLimits(), nil)
-	coordinator.mu.Lock()
-	coordinator.health["ips"] = inspection.SourceHealth{SensorID: "ips", SensorEnabled: true, Mode: domain.InspectionModeIPS, ReaderActive: true, ProcessReachable: true, CaptureLive: true, State: "HEALTHY", SensorEpoch: "epoch-a"}
-	coordinator.mu.Unlock()
-	now := time.Now().UTC()
-	coordinator.publishHealthChanges(now)
-	coordinator.publishHealthChanges(now.Add(time.Second))
-	items, _, _ := runtime.Events.Read(0, 20)
-	if len(items) != 1 || items[0].Kind != domain.EventInspectionHealthChanged {
-		t.Fatalf("unchanged health emitted duplicate events: %#v", items)
+	if err := coordinator.Start(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	coordinator.mu.Lock()
-	changed := coordinator.health["ips"]
-	changed.CaptureLive = false
-	changed.State = "DEGRADED"
-	coordinator.health["ips"] = changed
-	coordinator.mu.Unlock()
-	coordinator.publishHealthChanges(now.Add(2 * time.Second))
-	items, _, _ = runtime.Events.Read(0, 20)
-	if len(items) != 2 || items[1].Kind != domain.EventInspectionHealthChanged {
-		t.Fatalf("health transition was not emitted: %#v", items)
+	defer coordinator.Stop()
+	for _, state := range []string{"HEALTHY", "DEGRADED", "UNAVAILABLE", "HEALTHY"} {
+		coordinator.mu.Lock()
+		coordinator.health["ips"] = inspection.SourceHealth{SensorID: "ips", SensorEnabled: true, Mode: domain.InspectionModeIPS, ReaderActive: true, ProcessReachable: true, CaptureLive: state == "HEALTHY", State: state}
+		coordinator.mu.Unlock()
+		current := coordinator.Health()
+		if current["ips"].State != state {
+			t.Fatalf("stale health snapshot: %+v", current)
+		}
+	}
+	// Let the actual maintenance loop run through a health tick as well.
+	time.Sleep(1100 * time.Millisecond)
+	items, _, next := runtime.Events.Read(0, 20)
+	if len(items) != 0 || next != 0 {
+		t.Fatalf("health snapshots created retained events: %#v", items)
 	}
 }

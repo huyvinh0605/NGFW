@@ -97,7 +97,7 @@ func TestUpstreamClientAuthenticationRequiredAndOptional(t *testing.T) {
 					defer origin.Close()
 					defer close(release)
 					gate := &HTTP1RequestGate{Roots: roots}
-					transport, err := gate.newUpstreamTransport(netip.MustParseAddrPort(origin.Listener.Addr().String()), true, h2, "good.example")
+					transport, err := gate.newUpstreamTransport(netip.MustParseAddrPort(origin.Listener.Addr().String()), true, h2, "good.example", gate.Roots)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -183,7 +183,7 @@ func TestForwardResultReportsMismatchedCertificateAndReportingOutage(t *testing.
 		return domain.RequestResultReceipt{}, errors.New("report socket down")
 	})}
 	target := netip.MustParseAddrPort(origin.Listener.Addr().String())
-	transport, _ := gate.newUpstreamTransport(target, true, false, "wrong.example")
+	transport, _ := gate.newUpstreamTransport(target, true, false, "wrong.example", gate.Roots)
 	defer transport.CloseIdleConnections()
 	request := httptest.NewRequest("GET", "https://wrong.example/test", nil)
 	context := domain.RequestContext{RequestID: strings.Repeat("a", 32), ConnectionID: strings.Repeat("b", 32)}

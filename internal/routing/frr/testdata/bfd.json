@@ -1,0 +1,28 @@
+[
+  {
+    "multihop": false,
+    "peer": "192.0.2.1",
+    "local": "192.0.2.2",
+    "vrf": "default",
+    "interface": "r1",
+    "id": 3269032672,
+    "remote-id": 3816512684,
+    "passive-mode": false,
+    "status": "up",
+    "uptime": 5,
+    "diagnostic": "ok",
+    "remote-diagnostic": "ok",
+    "receive-interval": 300,
+    "transmit-interval": 300,
+    "echo-receive-interval": 50,
+    "echo-transmit-interval": 0,
+    "detect-multiplier": 3,
+    "remote-receive-interval": 300,
+    "remote-transmit-interval": 300,
+    "remote-echo-receive-interval": 50,
+    "remote-detect-multiplier": 3,
+    "rtt-min": 0,
+    "rtt-avg": 0,
+    "rtt-max": 0
+  }
+]

@@ -68,6 +68,12 @@ func (r *NetworkReconciler) Restore(ctx context.Context, previous, desired domai
 	if err != nil {
 		return err
 	}
+	if r.Ownership != nil {
+		plan, err = r.Ownership.PreparePlan(ctx, previous, desired, plan)
+		if err != nil {
+			return err
+		}
+	}
 	if err := r.applyPlan(ctx, plan); err != nil {
 		return err
 	}

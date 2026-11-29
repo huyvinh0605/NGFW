@@ -20,7 +20,8 @@ func (gateRuntimeFake) RequestGateCapabilities(context.Context) (domain.RequestG
 	return domain.RequestGateCapabilities{Supported: true, ProductionReady: false}, nil
 }
 func (gateRuntimeFake) ListRequestGateEvidence(_ context.Context, after uint64, limit int) (domain.RequestGateEvidencePage, error) {
-	return domain.RequestGateEvidencePage{Items: []domain.RequestGateEvidence{{EventID: "m4-e1", Sequence: after + 1}}, NextSequence: after + 1, HasMore: limit == 1}, nil
+	return domain.RequestGateEvidencePage{Items: []domain.RequestGateEvidence{{EventID: "m4-e1", Sequence: after + 1,
+		ExpiresAt: time.Unix(1000, 0).UTC(), Connection: &domain.RequestGateConnection{SourceIP: "192.0.2.1", DestinationIP: "10.20.0.10", DestinationPort: 19443, TLSAction: domain.TLSGateDecrypt}}}, NextSequence: after + 1, HasMore: limit == 1}, nil
 }
 
 func TestRequestGateRuntimeIPCRoundTripAndBoundedPage(t *testing.T) {
@@ -66,6 +67,9 @@ func TestRequestGateRuntimeIPCRoundTripAndBoundedPage(t *testing.T) {
 	page, err := client.ListRequestGateEvidence(context.Background(), 9, 1)
 	if err != nil || len(page.Items) != 1 || page.NextSequence != 10 || !page.HasMore {
 		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	if page.Items[0].Connection == nil || page.Items[0].Connection.DestinationPort != 19443 || page.Items[0].Connection.TLSAction != domain.TLSGateDecrypt || page.Items[0].ExpiresAt.Unix() != 1000 {
+		t.Fatalf("management IPC lost M4 identity or expiry: %+v", page.Items[0])
 	}
 	if _, err := client.ListRequestGateEvidence(context.Background(), 0, 129); err == nil {
 		t.Fatal("unbounded page accepted")

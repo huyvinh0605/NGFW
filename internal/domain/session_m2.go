@@ -4,6 +4,20 @@ import "time"
 
 type SessionState string
 
+// ConnectionType describes the original flow relative to this firewall.
+// Reply packets retain the original flow's type.
+type ConnectionType string
+
+const (
+	ConnectionForward ConnectionType = "FORWARD"
+	ConnectionIn      ConnectionType = "IN"
+	ConnectionOut     ConnectionType = "OUT"
+)
+
+func (t ConnectionType) Valid() bool {
+	return t == ConnectionForward || t == ConnectionIn || t == ConnectionOut
+}
+
 const (
 	SessionNew         SessionState = "NEW"
 	SessionEstablished SessionState = "ESTABLISHED"
@@ -84,6 +98,7 @@ type RuntimeSession struct {
 	NAT                 NATInfo               `json:"nat"`
 	IPFamily            IPFamily              `json:"ip_family"`
 	Protocol            uint8                 `json:"protocol"`
+	ConnectionType      ConnectionType        `json:"connection_type,omitempty"`
 	SourceZone          string                `json:"source_zone,omitempty"`
 	DestinationZone     string                `json:"destination_zone,omitempty"`
 	State               SessionState          `json:"state"`

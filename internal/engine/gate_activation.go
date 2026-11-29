@@ -29,7 +29,7 @@ func (service *GateService) PrepareGateRuntime(ctx context.Context, value domain
 		return domain.RequestGateArtifacts{}, err
 	}
 	descriptor := domain.RequestGateRuntime{EngineInstanceID: instance, ConfigGeneration: generation,
-		Config: domain.EffectiveRequestGateConfig(value), RequiresCA: gateRequiresCA(value), PreparationID: hex.EncodeToString(nonce[:])}
+		Config: domain.EffectiveRequestGateConfig(value), RequiresCA: gateRequiresCA(value), InboundTLS: gateInboundTLS(value), PreparationID: hex.EncodeToString(nonce[:])}
 	service.preparationMu.Lock()
 	service.preparation = &descriptor
 	service.preparationMu.Unlock()
@@ -64,7 +64,7 @@ func validPreparedArtifacts(artifacts domain.RequestGateArtifacts, runtime domai
 		decoded, err := hex.DecodeString(value)
 		return err == nil && len(decoded) == 32
 	}
-	return artifacts.RulesetID == runtime.Config.RulesetID && validHash(artifacts.RulesetHash) && validHash(artifacts.WorkerConfigHash) && (!runtime.RequiresCA || validHash(artifacts.CAFingerprint))
+	return artifacts.RulesetID == runtime.Config.RulesetID && validHash(artifacts.RulesetHash) && validHash(artifacts.WorkerConfigHash) && (!runtime.RequiresCA || validHash(artifacts.CAFingerprint)) && (len(runtime.InboundTLS) == 0 || validHash(artifacts.InboundTLSFingerprint))
 }
 
 func (service *GateService) CompleteGatePreparation() {
@@ -83,7 +83,7 @@ func (service *GateService) ConfirmGatePreparation(generation uint64) error {
 	service.healthMu.Lock()
 	beat, received := service.heartbeat, service.heartbeatAt
 	service.healthMu.Unlock()
-	if runtime.ConfigGeneration != generation || beat.PreparationID != runtime.PreparationID || service.gateTime().Sub(received) >= gateHeartbeatTTL || !beat.HTTPListenerReady || !beat.HTTPSListenerReady || beat.WorkersReady != runtime.Config.WorkerCount || runtime.RequiresCA && !beat.CALoaded || beat.FailureCode != "" {
+	if runtime.ConfigGeneration != generation || beat.PreparationID != runtime.PreparationID || service.gateTime().Sub(received) >= gateHeartbeatTTL || !beat.HTTPListenerReady || !beat.HTTPSListenerReady || beat.WorkersReady != runtime.Config.WorkerCount || runtime.RequiresCA && !beat.CALoaded || beat.FailureCode != "" || !validPreparedArtifacts(beat.Artifacts, runtime) {
 		return errors.New("M4 prepared proxy lost readiness before publication")
 	}
 	return nil

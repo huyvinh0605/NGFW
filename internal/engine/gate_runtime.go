@@ -65,6 +65,7 @@ func (service *GateService) RuntimeDescriptor(ctx context.Context) (domain.Reque
 		result := domain.RequestGateRuntime{
 			EngineInstanceID: instance, ConfigGeneration: generation, Config: limits,
 			RequiresCA:        gateRequiresCA(value),
+			InboundTLS:        gateInboundTLS(value),
 			InterceptionReady: limits.Enabled && service.interceptionReady(generation),
 		}
 		if limits.Enabled && service.ActivationArtifacts != nil {
@@ -86,12 +87,37 @@ func gateRequiresCA(value domain.Config) bool {
 			continue
 		}
 		for _, profile := range value.Profiles {
-			if profile.ID == policy.SecurityProfileID && profile.RequestGate != nil && profile.RequestGate.Enabled && profile.TLSMode == domain.TLSDecrypt {
+			if profile.ID == policy.SecurityProfileID && profile.RequestGate != nil && profile.RequestGate.Enabled && profile.TLSMode == domain.TLSDecrypt && !profile.RequestGate.InboundTLSBinding.Enabled() {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func gateInboundTLS(value domain.Config) []domain.InboundTLSBinding {
+	if !domain.UsesM4(value) {
+		return nil
+	}
+	referenced := make(map[string]bool)
+	for _, policy := range value.Policies {
+		if policy.Enabled && policy.Action == domain.DecisionAllow {
+			referenced[policy.SecurityProfileID] = true
+		}
+	}
+	var bindings []domain.InboundTLSBinding
+	seen := make(map[domain.InboundTLSBinding]bool)
+	for _, profile := range value.Profiles {
+		if !referenced[profile.ID] || profile.RequestGate == nil || !profile.RequestGate.Enabled || profile.TLSMode != domain.TLSDecrypt {
+			continue
+		}
+		binding := profile.RequestGate.InboundTLSBinding
+		if binding.Enabled() && !seen[binding] {
+			bindings = append(bindings, binding)
+			seen[binding] = true
+		}
+	}
+	return bindings
 }
 
 // checkProxyRuntime also protects against engine restart at the same persisted
@@ -120,7 +146,7 @@ func (service *GateService) checkProxyRuntime(instance string, generation uint64
 // sequence. A stale-generation ping receives the new descriptor but cannot
 // replace current readiness. Wall-clock timestamps are never accepted from IPC.
 func (service *GateService) SyncProxy(ctx context.Context, beat domain.RequestGateHeartbeat) (domain.RequestGateRuntime, error) {
-	if len(beat.Artifacts.RulesetID) > 128 || len(beat.Artifacts.RulesetHash) > 64 || len(beat.Artifacts.WorkerConfigHash) > 64 || len(beat.Artifacts.CAFingerprint) > 64 || (beat.PreparationID != "" && !domain.ValidGateInstanceID(beat.PreparationID)) {
+	if len(beat.Artifacts.RulesetID) > 128 || len(beat.Artifacts.RulesetHash) > 64 || len(beat.Artifacts.WorkerConfigHash) > 64 || len(beat.Artifacts.CAFingerprint) > 64 || len(beat.Artifacts.InboundTLSFingerprint) > 64 || (beat.PreparationID != "" && !domain.ValidGateInstanceID(beat.PreparationID)) {
 		return domain.RequestGateRuntime{}, &gateipc.ProtocolError{Code: gateipc.CodeMalformed}
 	}
 	if !domain.ValidGateInstanceID(beat.ProxyInstanceID) || beat.Sequence == 0 || len(beat.Counters) > 32 || !domain.ValidGateFailureCode(beat.FailureCode) || beat.WorkersReady < 0 || beat.WorkersReady > 4 || beat.QueueDepth < 0 || beat.QueueDepth > 1024 || beat.ActiveConnections < 0 || beat.ActiveConnections > 50000 || beat.ActiveRequests < 0 || beat.ActiveRequests > 1024 {

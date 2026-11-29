@@ -28,6 +28,7 @@ export function sequence(value: unknown): string {
 export function sourceOf(event: SecurityEvent): EventFeed { return event.feed ?? (event.event_class === "security" ? "security" : "runtime"); }
 export function eventKey(event: SecurityEvent): string { return `${sourceOf(event)}:${event.stream_id ?? ""}:${event.event_id}`; }
 export function eventTitle(event: SecurityEvent): string {
+  if (event.request?.alerts?.length) return event.request.alerts[0].message || event.request.alerts[0].category || event.category;
   if (sourceOf(event) !== "runtime") return event.category;
   const names: Record<string, string> = {
     SessionCreated: "Phiên mới được theo dõi", SessionUpdated: "Cập nhật trạng thái phiên", SessionClosed: "Bản ghi phiên đã đóng",
@@ -37,6 +38,30 @@ export function eventTitle(event: SecurityEvent): string {
     RequestGateDecision: "M4 quyết định request (tham chiếu)", RequestGateResult: "M4 cập nhật kết quả forward (tham chiếu)",
   };
   return names[text(event.metadata?.kind) || event.category] || event.category;
+}
+
+/** Suricata priority is inverse: 1 is HIGH, 2 MEDIUM, 3 LOW, 4 informational. */
+export function requestSeverity(value: unknown): string {
+  const raw = typeof value === "number" ? String(value) : text(value).trim().toUpperCase();
+  return ({ "1": "HIGH", "2": "MEDIUM", "3": "LOW", "4": "INFO" } as Record<string, string>)[raw] ||
+    (["UNKNOWN", "INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(raw) ? raw : "UNKNOWN");
+}
+
+export function eventSeverityLabel(event: SecurityEvent): string {
+  if (sourceOf(event) === "runtime") return "Không áp dụng";
+  if (event.request && !event.signature_id && !event.request.alert_count && event.request.completed && !event.request.error_code && event.request.coverage === "COMPLETE") return "Không có alert";
+  return event.severity;
+}
+
+export function eventCounts(events: SecurityEvent[]) {
+  const counts = { runtime: 0, security: 0, request: 0, attention: 0, unresolvedM4Blocks: 0 };
+  const requests = new Set(events.filter(e => sourceOf(e) === "request").map(e => e.event_id));
+  for (const event of events) {
+    counts[sourceOf(event)]++;
+    if (needsAttention(event)) counts.attention++;
+    if (sourceOf(event) === "runtime" && event.category === "RequestGateDecision" && event.evidence === "GATE_SIGNATURE_BLOCK" && !requests.has(text(event.metadata?.related_event_id))) counts.unresolvedM4Blocks++;
+  }
+  return counts;
 }
 
 /** Separate bounded caches: a busy runtime stream cannot evict security evidence. */
@@ -80,22 +105,33 @@ export function requestPage(value: unknown) {
   const input = record(value);
   if (!Array.isArray(input.items)) throw new Error("M4 trả danh sách không hợp lệ");
   const items: SecurityEvent[] = input.items.flatMap(raw => {
-    const item = record(raw), context = record(item.context), decision = record(item.decision), inspection = record(item.inspection);
+    const item = record(raw), context = record(item.context), decision = record(item.decision), inspection = record(item.inspection), connection = record(item.connection);
     if (!text(item.event_id) || !text(context.request_id)) return [];
     const forward = item.forward ? record(item.forward) : undefined;
     const path = text(context.path).split(/[?#]/)[0].slice(0, 2048);
-    const alerts = Array.isArray(inspection.alerts) ? inspection.alerts.map(record) : [];
+    const alerts = (Array.isArray(inspection.alerts) ? inspection.alerts.map(record) : []).slice(0, 4).map(a => ({
+      detector: text(a.detector), signature_id: text(a.signature_id), message: text(a.message).slice(0, 128), category: text(a.category),
+      action: text(a.action), severity: requestSeverity(a.severity),
+      priority: /^[1-4]$/.test(String(a.severity ?? "")) ? Number(a.severity) : undefined,
+    }));
     const severities = ["UNKNOWN", "INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
-    const severity = alerts.reduce((a, b) => severities.indexOf(text(b.severity)) > severities.indexOf(a) ? text(b.severity) : a, "UNKNOWN");
+    const severity = alerts.reduce((a, b) => severities.indexOf(b.severity) > severities.indexOf(a) ? b.severity : a, "UNKNOWN");
+    const port = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 65535 ? value : undefined;
     return [{
       event_id: text(item.event_id), feed: "request", sequence: sequence(item.sequence), timestamp: text(item.observed_at),
       detector: "REQUEST_GATE", event_class: "inspection", category: `${text(context.method)} ${path || "/"}`,
       session_id: text(context.session_id) || text(decision.session_id) || undefined, policy_id: text(decision.policy_id) || undefined,
       severity, confidence: 0, confidence_available: false, verdict: text(decision.verdict) || "UNKNOWN",
+      source_ip: text(connection.source_ip) || undefined, source_port: port(connection.source_port),
+      destination_ip: text(connection.destination_ip) || undefined, destination_port: port(connection.destination_port),
+      application: text(context.scheme) === "https" ? "HTTPS" : text(context.scheme) === "http" ? "HTTP" : undefined,
       evidence: text(decision.reason_code), signature_id: alerts.map(a => text(a.signature_id)).filter(Boolean).join(", ") || undefined,
       request: { id: text(context.request_id), connection_id: text(context.connection_id), method: text(context.method), scheme: text(context.scheme), path,
         coverage: text(inspection.coverage) || text(decision.coverage) || "UNAVAILABLE", completed: inspection.completed === true,
         error_code: text(inspection.error_code), reason_code: text(decision.reason_code), http_status: Number(decision.http_status) || undefined,
+        tls_action: text(connection.tls_action) || undefined, expires_at: text(item.expires_at) || undefined,
+        ruleset_id: text(inspection.ruleset_id) || undefined, alerts, alert_count: Number(item.alert_count) || alerts.length,
+        path_truncated: item.path_truncated === true, alerts_truncated: item.alerts_truncated === true,
         forward: forward ? { http_status: Number(forward.http_status) || undefined, reason_code: text(forward.reason_code), observed_at: text(forward.observed_at) } : undefined },
     }];
   });
@@ -153,7 +189,7 @@ export function filterEvents(events: SecurityEvent[], query: ViewerQuery, now: n
     if (query.time) {
       if (!validTimeWindow(query.time) || !Number.isFinite(observed) || observed < Date.parse(query.time.start) || observed > (query.time.mode === "fixed" ? Date.parse(query.time.end!) : now)) return false;
     } else if (query.minutes !== "ALL" && (!Number.isFinite(observed) || observed < now - Number(query.minutes) * 60000 || observed > now)) return false;
-    const haystack = [e.category, e.detector, e.session_id, e.request?.id, e.source_ip, e.destination_ip, e.source_port, e.destination_port, e.signature_id, e.policy_id, e.application, e.evidence].join(" ").toLowerCase();
+    const haystack = [e.category, eventTitle(e), e.detector, e.session_id, e.request?.id, e.source_ip, e.destination_ip, e.source_port, e.destination_port, e.signature_id, e.policy_id, e.application, e.evidence].join(" ").toLowerCase();
     if (!haystack.includes(query.query.toLowerCase())) return false;
     return (Object.keys(fieldNames) as FilterField[]).every(field => {
       const value = filterValue(e, field).toLowerCase(), choices = query.filters.filter(f => f.field === field);

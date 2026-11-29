@@ -3,6 +3,7 @@ import type { Page } from "./types";
 export type ConsoleNavigationState = {
   page: Page;
   from?: Page;
+  session?: string;
 };
 
 type HistoryState = Partial<ConsoleNavigationState> | null;
@@ -24,6 +25,7 @@ const pages: ReadonlySet<Page> = new Set([
   "threats",
   "policy",
   "network",
+  "network-services",
   "configuration",
   "system",
 ]);
@@ -32,25 +34,26 @@ export function isPage(value: unknown): value is Page {
   return typeof value === "string" && pages.has(value as Page);
 }
 
-export function pageHash(page: Page): string {
-  return `#${page}`;
+export function pageHash(page: Page, session?: string): string {
+  return `#${page}${page === "threats" && session ? `?session=${encodeURIComponent(session)}` : ""}`;
 }
 
 export function readConsoleNavigation(hash: string, rawState: unknown): ConsoleNavigationState {
-  const hashPage = hash.replace(/^#\/?/, "");
+  const [hashPage, search = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const state = rawState && typeof rawState === "object" ? rawState as HistoryState : null;
   const page = isPage(hashPage) ? hashPage : isPage(state?.page) ? state.page : "overview";
   const from = isPage(state?.from) ? state.from : undefined;
-  return from ? { page, from } : { page };
+  const session = page === "threats" ? new URLSearchParams(search).get("session") : null;
+  return { page, ...(from ? { from } : {}), ...(session && /^[A-Za-z0-9-]{1,256}$/.test(session) ? { session } : {}) };
 }
 
 export function replaceConsoleNavigation(target: ConsoleNavigationTarget, entry: ConsoleNavigationState): void {
-  target.history.replaceState(entry, "", pageHash(entry.page));
+  target.history.replaceState(entry, "", pageHash(entry.page, entry.session));
 }
 
-export function pushConsoleNavigation(target: ConsoleNavigationTarget, page: Page, from?: Page): ConsoleNavigationState {
-  const entry = from ? { page, from } : { page };
-  target.history.pushState(entry, "", pageHash(page));
+export function pushConsoleNavigation(target: ConsoleNavigationTarget, page: Page, from?: Page, session?: string): ConsoleNavigationState {
+  const entry = { page, ...(from ? { from } : {}), ...(page === "threats" && session ? { session } : {}) };
+  target.history.pushState(entry, "", pageHash(page, session));
   return entry;
 }
 

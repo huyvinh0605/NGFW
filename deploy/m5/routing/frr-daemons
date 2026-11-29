@@ -1,0 +1,31 @@
+# Fixed Ubuntu FRR 8.4.4 process profile for the NGFW routing slice.
+# staticd stays disabled: M1 is the sole static-route writer.
+# This package's frrcommon.sh forces zebra/staticd on inside daemon_list.
+# Its configuration sourcing happens after the default DAEMONS
+# assignment, so constrain the supervisor list as well as individual flags.
+DAEMONS="zebra bgpd ospfd bfdd"
+zebra=yes
+bgpd=yes
+ospfd=yes
+ospf6d=no
+ripd=no
+ripngd=no
+isisd=no
+pimd=no
+ldpd=no
+nhrpd=no
+eigrpd=no
+babeld=no
+sharpd=no
+pbrd=no
+bfdd=yes
+fabricd=no
+vrrpd=no
+pathd=no
+staticd=no
+vtysh_enable=yes
+zebra_options=" -A 127.0.0.1 -s 90000000"
+bgpd_options=" -A 127.0.0.1"
+ospfd_options=" -A 127.0.0.1"
+bfdd_options=" -A 127.0.0.1"
+watchfrr_options=""

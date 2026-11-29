@@ -1,4 +1,6 @@
-export type Page = "overview" | "sessions" | "threats" | "policy" | "network" | "configuration" | "system";
+import type { NetworkServicesConfig } from "./networkServices/types";
+
+export type Page = "overview" | "sessions" | "threats" | "policy" | "network" | "network-services" | "configuration" | "system";
 
 export type ComponentHealth = {
   name: string;
@@ -29,6 +31,7 @@ export type Session = {
   protocol: string;
   source_zone: string;
   destination_zone: string;
+  connection_type?: "FORWARD" | "IN" | "OUT";
   start_time: string;
   last_seen: string;
   tcp_state: string;
@@ -142,6 +145,13 @@ export type SecurityEvent = {
     error_code: string;
     reason_code: string;
     http_status?: number;
+    tls_action?: string;
+    expires_at?: string;
+    ruleset_id?: string;
+    path_truncated?: boolean;
+    alerts_truncated?: boolean;
+    alert_count?: number;
+    alerts?: { detector: string; signature_id: string; message: string; category: string; action: string; severity: string; priority?: number }[];
     forward?: { http_status?: number; reason_code: string; observed_at: string };
   };
 };
@@ -364,6 +374,10 @@ export type SecurityProfile = {
 };
 
 export type RequestGateProfile = {
+  inbound_certificate_ref?: string;
+  inbound_server_name?: string;
+  upstream_server_name?: string;
+  upstream_ca_ref?: string;
   enabled: boolean;
   fail_mode: "OPEN" | "CLOSE" | string;
   oversize_action: string;
@@ -413,6 +427,7 @@ export type InspectionConfig = {
 };
 
 export type NGFWConfig = {
+  network_services?: NetworkServicesConfig | null;
   interfaces: InterfaceConfig[];
   zones: Zone[];
   routes: Route[];

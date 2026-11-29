@@ -52,3 +52,54 @@ engine first requests listener/CA/worker preparation, then applies the kernel
 snapshot. A failed preflight rejects activation. Do not install nft selector
 or policy routing by hand. Use `scripts/verify-m4-linux.sh` for collection;
 these installation steps do not by themselves constitute traffic acceptance.
+
+## Inbound TLS for a published HTTPS service
+
+Stage versioned artifacts under `/var/lib/ngfw/inbound-tls` or set
+`NGFW_PROXY_INBOUND_TLS_ROOT` to another absolute path. Create the directory
+as `root:ngfw-proxy` with mode `0750`. Install each private key as
+`root:ngfw-proxy` with mode `0640`. Confirm the API account cannot traverse the
+directory or read the key.
+
+| Artifact | Content |
+|---|---|
+| `website-v1.crt` | PEM server certificate and intermediate chain, leaf first |
+| `website-v1.key` | Matching PEM private key in a regular file |
+| `origin-ca-v1.ca.crt` | PEM trust bundle for the backend when it uses a private issuer |
+
+Add a dedicated security profile with `tls_mode: "DECRYPT"` and attach it to
+the enabled ALLOW SESSION policy for the published server. Set explicit source
+and destination zones and TCP service ports on the policy. With DNAT, match
+the translated destination and port. In the advanced configuration editor,
+set these fields on the profile's `request_gate`:
+
+```json
+{
+  "enabled": true,
+  "fail_mode": "CLOSE",
+  "oversize_action": "BLOCK",
+  "unsupported_encoding_action": "BLOCK",
+  "inbound_certificate_ref": "website-v1",
+  "inbound_server_name": "www.example.com",
+  "upstream_server_name": "origin.example.com",
+  "upstream_ca_ref": "origin-ca-v1"
+}
+```
+
+The proxy requires the configured SNI and the same HTTP hostname. When
+`upstream_server_name` is omitted, it verifies the upstream certificate against
+`inbound_server_name`. When `upstream_ca_ref` is omitted, it uses the system
+trust store for that upstream. The forwarded connection still targets the
+destination selected by the firewall. The WAN client trusts the issuer of
+`website-v1.crt`. Use a publicly trusted certificate for a public service.
+
+Use Validate and Commit after provisioning the files. Activation checks the
+certificate validity, hostname, matching key and referenced trust bundle.
+Stage a new reference before rotating certificates, commit it with the policy
+and retain the previous files while that version is eligible for rollback.
+Install matching engine, API and proxy builds before enabling an inbound binding.
+
+On the VMware lab, `tests/integration/m4/lab_inbound_tls.py` takes a directory
+containing Linux builds of the three binaries. Run it as root with Suricata
+and the M4 assets installed. It creates and removes three isolated network
+namespaces and uses two test issuers.

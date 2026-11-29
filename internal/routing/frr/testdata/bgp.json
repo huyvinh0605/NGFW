@@ -1,0 +1,41 @@
+{
+  "routerId": "192.0.2.2",
+  "as": 65000,
+  "vrfId": 0,
+  "vrfName": "default",
+  "tableVersion": 4,
+  "ribCount": 7,
+  "ribMemory": 1344,
+  "peerCount": 1,
+  "peerMemory": 741464,
+  "peers": {
+    "192.0.2.1": {
+      "hostname": "ngfw-m5",
+      "remoteAs": 65001,
+      "localAs": 65000,
+      "version": 4,
+      "msgRcvd": 7,
+      "msgSent": 8,
+      "tableVersion": 0,
+      "outq": 0,
+      "inq": 0,
+      "peerUptime": "00:00:05",
+      "peerUptimeMsec": 5000,
+      "peerUptimeEstablishedEpoch": 1794897191,
+      "pfxRcd": 1,
+      "pfxSnt": 2,
+      "state": "Established",
+      "peerState": "OK",
+      "connectionsEstablished": 2,
+      "connectionsDropped": 1,
+      "idType": "ipv4"
+    }
+  },
+  "failedPeers": 0,
+  "displayedPeers": 1,
+  "totalPeers": 1,
+  "dynamicPeers": 0,
+  "bestPath": {
+    "multiPathRelax": "false"
+  }
+}

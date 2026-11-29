@@ -86,6 +86,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/security-profiles/", func(w http.ResponseWriter, r *http.Request) { a.objectByID(w, r, "profile") })
 	mux.HandleFunc("/api/v1/inspection/health", a.inspectionHealth)
 	mux.HandleFunc("/api/v1/inspection/capabilities", a.inspectionCapabilities)
+	mux.HandleFunc("/api/v1/network-services/capabilities", a.networkServicesCapabilities)
+	mux.HandleFunc("/api/v1/network-services/status", a.networkServicesStatus)
 	mux.HandleFunc("/api/v1/request-gate/health", a.requestGateHealth)
 	mux.HandleFunc("/api/v1/request-gate/capabilities", a.requestGateCapabilities)
 	mux.HandleFunc("/api/v1/request-gate/evidence", a.requestGateEvidence)
@@ -346,7 +348,7 @@ func (a *API) configView(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "ENGINE_UNAVAILABLE", err.Error())
 			return
 		}
-		validationErrors := a.candidateValidationErrors()
+		validationErrors := a.candidateValidationErrors(r.Context())
 		validationState, candidateChecksum, checkedChecksum, _ := a.Config.CandidateValidation()
 		candidateValid := len(validationErrors) == 0
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
@@ -368,7 +370,7 @@ func (a *API) candidate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "INVALID_JSON", err.Error())
 			return
 		}
-		errs := validateCandidateConfig(c)
+		errs := a.validateCandidateConfig(r.Context(), c)
 		if len(errs) == 0 {
 			errs = a.Config.SetCandidateIfValid(c)
 		}
@@ -394,7 +396,7 @@ func (a *API) policies(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.Policies = items
-		errs := validateCandidateConfig(c)
+		errs := a.validateCandidateConfig(r.Context(), c)
 		if len(errs) > 0 {
 			writeJSON(w, 400, map[string]any{"success": false, "error": map[string]any{"code": "INVALID_POLICY", "message": "policy rejected", "details": errs}})
 			return
@@ -458,7 +460,7 @@ func (a *API) policyByID(w http.ResponseWriter, r *http.Request) {
 			c.Policies = append(c.Policies, p)
 		}
 	}
-	if errs := validateCandidateConfig(c); len(errs) > 0 {
+	if errs := a.validateCandidateConfig(r.Context(), c); len(errs) > 0 {
 		writeJSON(w, 400, map[string]any{"success": false, "error": map[string]any{"code": "INVALID_POLICY", "message": "policy rejected", "details": errs}})
 		return
 	}
@@ -786,7 +788,7 @@ func (a *API) validate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	candidate := a.Config.Candidate()
-	errs := validateCandidateConfig(candidate)
+	errs := a.validateCandidateConfig(r.Context(), candidate)
 	if len(errs) > 0 {
 		if !a.Config.MarkCandidateValidationFor(candidate, false) {
 			writeError(w, http.StatusConflict, "CANDIDATE_CHANGED", "candidate changed while validation was running")
@@ -802,8 +804,29 @@ func (a *API) validate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"success": true, "data": map[string]any{"valid": true}})
 }
 
-func (a *API) candidateValidationErrors() []string {
-	return validateCandidateConfig(a.Config.Candidate())
+func (a *API) candidateValidationErrors(ctx context.Context) []string {
+	return a.validateCandidateConfig(ctx, a.Config.Candidate())
+}
+
+// Editor validation consults only the engine's bounded capability cache. It
+// neither probes FRR nor grants activation authority. Commit still negotiates
+// the paired transaction protocol and the engine verifies its own coordinator.
+func (a *API) validateCandidateConfig(ctx context.Context, candidate domain.Config) []string {
+	networkServices := false
+	if candidate.NetworkServices != nil {
+		client, ok := a.Runtime.(NetworkServicesRuntimeClient)
+		if !ok {
+			return []string{"runtime compatibility: " + string(domain.ErrNetworkServicesUnsupported)}
+		}
+		readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		caps, err := client.NetworkServicesCapabilities(readCtx)
+		cancel()
+		if err != nil || !domain.NetworkServicesMutationSupported(caps, candidate.NetworkServices) {
+			return []string{"runtime compatibility: " + string(domain.ErrNetworkServicesUnsupported)}
+		}
+		networkServices = true
+	}
+	return validateCandidateConfigWithNetworkServices(candidate, networkServices)
 }
 
 // validateCandidateConfig is used for structured policy edits before they
@@ -812,6 +835,10 @@ func (a *API) candidateValidationErrors() []string {
 // unreachable rule transactionally, so a failed save cannot make Commit look
 // available for a rule that will never match.
 func validateCandidateConfig(candidate domain.Config) []string {
+	return validateCandidateConfigWithNetworkServices(candidate, false)
+}
+
+func validateCandidateConfigWithNetworkServices(candidate domain.Config, networkServices bool) []string {
 	errs := (config.Validator{}).Validate(candidate)
 	if len(errs) != 0 {
 		return errs
@@ -826,7 +853,7 @@ func validateCandidateConfig(candidate domain.Config) []string {
 	// intentionally strict and rejects profile references; applying it to an
 	// enabled M3/M4 candidate makes a valid request-gate policy impossible to
 	// save through the management API.
-	if _, err := connectivity.CompileForCapabilities(candidate, 1, connectivity.Capabilities{Inspection: true, RequestGate: true}); err != nil {
+	if _, err := connectivity.CompileForCapabilities(candidate, 1, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: networkServices}); err != nil {
 		return []string{"runtime compatibility: " + err.Error()}
 	}
 	return nil
@@ -848,7 +875,7 @@ func (a *API) commit(w http.ResponseWriter, r *http.Request) {
 	if req.Author == "" {
 		req.Author = "api"
 	}
-	if errs := a.candidateValidationErrors(); len(errs) > 0 {
+	if errs := a.candidateValidationErrors(r.Context()); len(errs) > 0 {
 		a.auditAction(r, "COMMIT", "config", strconv.FormatUint(req.ExpectedVersion, 10), "FAILED", strings.Join(errs, "; "))
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": map[string]any{"code": "INVALID_CONFIG", "message": "candidate invalid", "details": errs}})
 		return
@@ -857,6 +884,11 @@ func (a *API) commit(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if a.Runtime != nil {
 		candidate := a.Config.Candidate()
+		if err = a.prepareConfigMutation(w, r, candidate.NetworkServices); err != nil {
+			a.auditAction(r, "COMMIT", "config", strconv.FormatUint(req.ExpectedVersion, 10), "FAILED", "configuration capability/deadline negotiation failed")
+			writeConfigNegotiationError(w, err)
+			return
+		}
 		operationID := "commit-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		v, err = a.Runtime.CommitConfig(r.Context(), candidate, req.ExpectedVersion, req.Author, req.Comment, operationID)
 		if err != nil {
@@ -896,6 +928,11 @@ func (a *API) rollback(w http.ResponseWriter, r *http.Request) {
 	var v domain.ConfigVersion
 	var err error
 	if a.Runtime != nil {
+		if err = a.prepareConfigMutation(w, r, nil); err != nil {
+			a.auditAction(r, "ROLLBACK", "config", "", "FAILED", "configuration capability/deadline negotiation failed")
+			writeConfigNegotiationError(w, err)
+			return
+		}
 		operationID := "rollback-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		v, err = a.Runtime.RollbackConfig(r.Context(), "api", "rollback", operationID)
 		if err != nil {
@@ -955,18 +992,22 @@ func (a *API) sessions(w http.ResponseWriter, r *http.Request) {
 }
 func (a *API) sessionByID(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
+	if strings.HasSuffix(id, "/updates") {
+		a.sessionUpdates(w, r, strings.TrimSuffix(id, "/updates"))
+		return
+	}
 	if id == "" {
 		writeError(w, 404, "NOT_FOUND", "session id required")
 		return
 	}
 	if a.Runtime != nil {
 		if r.Method == http.MethodDelete {
-			if err := a.Runtime.RevokeSession(r.Context(), id, "manual session revoke"); err != nil {
+			if err := a.Runtime.RevokeSession(r.Context(), id, "manual session termination"); err != nil {
 				writeInspectionReadError(w, err, true)
 				return
 			}
-			a.auditAction(r, "REVOKE", "session", id, "SUCCESS", "runtime revoke guard installed")
-			writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"session_id": id, "revoked": true, "enforcement": "DROP", "tcp_reset_sent": false}})
+			a.auditAction(r, "TERMINATE", "session", id, "SUCCESS", "exact conntrack state deleted")
+			writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"session_id": id, "terminated": true, "conntrack_deleted": true, "tcp_reset_sent": false}})
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -1002,6 +1043,12 @@ func (a *API) sessionByID(w http.ResponseWriter, r *http.Request) {
 func parseSessionQuery(r *http.Request) (domain.SessionQuery, error) {
 	query := r.URL.Query()
 	result := domain.SessionQuery{SourceIP: query.Get("source_ip"), DestinationIP: query.Get("destination_ip"), SourceZone: query.Get("source_zone"), DestinationZone: query.Get("destination_zone"), TupleView: query.Get("tuple_view")}
+	if raw := query.Get("connection_type"); raw != "" {
+		result.ConnectionType = domain.ConnectionType(strings.ToUpper(raw))
+		if !result.ConnectionType.Valid() {
+			return result, fmt.Errorf("invalid connection_type %q", raw)
+		}
+	}
 	if raw := query.Get("protocol"); raw != "" {
 		protocol, ok := domain.ParseProtocol(raw)
 		if !ok {

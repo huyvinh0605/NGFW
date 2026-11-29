@@ -1,21 +1,21 @@
 import type { SecurityEvent } from "./types";
-import { eventOutcome, eventTitle, eventTypeNames, eventTypeOf, formatEndpoint, sourceOf, type FilterField } from "./eventData";
+import { eventOutcome, eventSeverityLabel, eventTitle, eventTypeNames, eventTypeOf, formatEndpoint, type FilterField } from "./eventData";
 
 export const columnDefinitions = {
   time: { label: "Thời gian · UTC+7", width: 148, source: "Mọi nguồn" },
   type: { label: "Loại / nguồn", width: 110, source: "Mọi nguồn" },
   summary: { label: "Sự kiện", width: 260, source: "Mọi nguồn" },
-  tuple: { label: "IP / cổng", width: 180, source: "Suricata M3" },
-  source: { label: "IP nguồn", width: 160, source: "Suricata M3" },
-  destination: { label: "IP đích", width: 160, source: "Suricata M3" },
-  source_port: { label: "Cổng nguồn", width: 96, source: "Suricata M3" },
-  destination_port: { label: "Cổng đích", width: 96, source: "Suricata M3" },
+  tuple: { label: "IP / cổng", width: 180, source: "Suricata M3 / kết nối thật của M4" },
+  source: { label: "IP nguồn", width: 160, source: "Suricata M3 / kết nối thật của M4" },
+  destination: { label: "IP đích", width: 160, source: "Suricata M3 / kết nối thật của M4" },
+  source_port: { label: "Cổng nguồn", width: 96, source: "Suricata M3 / kết nối thật của M4" },
+  destination_port: { label: "Cổng đích", width: 96, source: "Suricata M3 / kết nối thật của M4" },
   session: { label: "Session / request", width: 190, source: "Khi nguồn có ID liên kết" },
   severity: { label: "Mức độ", width: 86, source: "Suricata M3 / request M4" },
   outcome: { label: "Kết quả", width: 180, source: "Verdict và phạm vi được nguồn báo cáo" },
   policy: { label: "Policy", width: 150, source: "Khi nguồn có Policy ID" },
   signature: { label: "Signature ID", width: 110, source: "Suricata M3 / request M4" },
-  application: { label: "Ứng dụng", width: 110, source: "Suricata M3" },
+  application: { label: "Ứng dụng", width: 110, source: "Suricata M3 / request M4" },
   capture: { label: "IDS / IPS", width: 90, source: "Suricata M3" },
   coverage: { label: "Coverage", width: 110, source: "Request M4" },
   forward: { label: "Kết quả upstream", width: 200, source: "Request M4 có forward result" },
@@ -64,12 +64,12 @@ export function columnText(e: SecurityEvent, id: Column): string {
     case "session": return e.request?.id || e.session_id || "—";
     case "source_port": return e.source_port == null ? "—" : String(e.source_port);
     case "destination_port": return e.destination_port == null ? "—" : String(e.destination_port);
-    case "severity": return sourceOf(e) === "runtime" ? "Không áp dụng" : e.severity;
+    case "severity": return eventSeverityLabel(e);
     case "outcome": return eventOutcome(e);
     case "policy": return e.policy_id || "—";
     case "signature": return e.signature_id || "—";
     case "application": return e.application || "—";
-    case "capture": return e.capture_mode || "—";
+    case "capture": return e.capture_mode || (e.request ? "M4 · request" : "—");
     case "coverage": return e.request?.coverage || "—";
     case "forward": return e.request?.forward ? `${e.request.forward.http_status ?? "—"} · ${e.request.forward.reason_code}` : "—";
   }

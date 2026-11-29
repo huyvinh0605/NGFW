@@ -13,6 +13,9 @@ import (
 type Capabilities struct {
 	Inspection  bool
 	RequestGate bool
+	// Set only by an assembled M5 coordinator, after its ownership/admission
+	// and recovery dependencies have been installed. Legacy callers fail closed.
+	NetworkServices bool
 }
 
 type InspectionSelection struct {
@@ -26,6 +29,9 @@ type InspectionSelection struct {
 }
 
 func CompileForCapabilities(c domain.Config, generation uint64, caps Capabilities) (Program, error) {
+	if domain.UsesNetworkServices(c) && !caps.NetworkServices {
+		return Program{}, fmt.Errorf("M5_CAPABILITY_UNSUPPORTED: network services activation is not installed")
+	}
 	if domain.UsesM4(c) {
 		if !caps.RequestGate {
 			return Program{}, fmt.Errorf("configuration requires M4 request-gate capability")
@@ -120,6 +126,10 @@ func SelectInspection(program Program, view View) InspectionSelection {
 
 func (p Program) Clone() Program {
 	c := p
+	c.logging = make(map[string]connectionLogging, len(p.logging))
+	for key, value := range p.logging {
+		c.logging[key] = value
+	}
 	c.Rules = append([]Rule(nil), p.Rules...)
 	for i := range c.Rules {
 		c.Rules[i].SourceZones = cloneSet(p.Rules[i].SourceZones)

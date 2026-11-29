@@ -105,6 +105,7 @@ if [[ $skip_apt -eq 0 ]]; then
     golang-go \
     iproute2 \
     jq \
+    kmod \
     make \
     nftables \
     openssl \
@@ -118,7 +119,7 @@ if [[ $skip_apt -eq 0 ]]; then
   apt-get install -y --no-install-recommends "${packages[@]}"
 fi
 
-required_commands=(go ip nft sysctl systemctl curl jq tcpdump conntrack openssl)
+required_commands=(go ip nft sysctl systemctl curl jq tcpdump conntrack openssl modprobe)
 if [[ $with_inspection -eq 1 ]]; then
   required_commands+=(python3 suricata sha256sum setfacl runuser)
 fi
@@ -191,6 +192,9 @@ install -o root -g root -m 0644 configs/examples/*.json /usr/local/share/ngfw/ex
 install -o root -g root -m 0644 deploy/ngfw-engine.service deploy/ngfw-api.service /etc/systemd/system/
 install -o root -g root -m 0644 deploy/90-ngfw-ip-forward.conf /etc/sysctl.d/90-ngfw-ip-forward.conf
 install -o root -g root -m 0644 deploy/91-ngfw-conntrack.conf /etc/sysctl.d/91-ngfw-conntrack.conf
+install -o root -g root -m 0644 deploy/92-ngfw-conntrack-timeouts.conf /etc/sysctl.d/92-ngfw-conntrack-timeouts.conf
+install -d -m 0755 /etc/modules-load.d
+install -o root -g root -m 0644 deploy/ngfw-conntrack-modules.conf /etc/modules-load.d/ngfw-conntrack.conf
 
 if [[ $with_inspection -eq 1 ]]; then
   info "Installing opt-in M3 inspection assets"
@@ -314,6 +318,7 @@ if [[ $with_inspection -eq 1 ]]; then
 fi
 
 info "Enabling IPv4 forwarding"
+modprobe nf_conntrack || die "cannot load nf_conntrack before applying conntrack sysctls"
 if ! sysctl --system >/dev/null; then
   printf 'WARNING: sysctl --system reported an error; checking the required value.\n' >&2
 fi
@@ -323,6 +328,7 @@ for conntrack_key in net.netfilter.nf_conntrack_acct net.netfilter.nf_conntrack_
     printf 'WARNING: %s is unavailable or not enabled; M2 session metadata will be degraded until the kernel setting is available.\n' "$conntrack_key" >&2
   fi
 done
+[[ "$(sysctl -n net.netfilter.nf_conntrack_tcp_timeout_established)" == "86400" ]] || die "TCP ESTABLISHED idle timeout is not 86400 seconds after applying /etc/sysctl.d/92-ngfw-conntrack-timeouts.conf"
 
 systemctl daemon-reload
 

@@ -27,12 +27,24 @@ type RequestGateConfig struct {
 }
 
 type RequestGateProfile struct {
+	InboundTLSBinding
 	Enabled                   bool         `json:"enabled"`
 	FailMode                  GateFailMode `json:"fail_mode"`
 	OversizeAction            string       `json:"oversize_action"`
 	UnsupportedEncodingAction string       `json:"unsupported_encoding_action"`
 	BlockQUIC                 bool         `json:"block_quic"`
 }
+
+// InboundTLSBinding contains only names and references, never key material.
+// An empty binding selects the existing forward-proxy behavior.
+type InboundTLSBinding struct {
+	InboundCertificateRef string `json:"inbound_certificate_ref,omitempty"`
+	InboundServerName     string `json:"inbound_server_name,omitempty"`
+	UpstreamServerName    string `json:"upstream_server_name,omitempty"`
+	UpstreamCARef         string `json:"upstream_ca_ref,omitempty"`
+}
+
+func (b InboundTLSBinding) Enabled() bool { return b != (InboundTLSBinding{}) }
 
 type TLSExclusion struct {
 	ID               string   `json:"id"`

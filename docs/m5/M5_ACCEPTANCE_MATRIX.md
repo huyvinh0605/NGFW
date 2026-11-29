@@ -1,7 +1,9 @@
 # M5 VM acceptance matrix
 
-**All M5 cases are NOT_RUN. This file specifies future tests; it is not a test
-report.** Existing M1 artefacts prove their recorded M1 runs only. Every script,
+**This is the acceptance specification, not the current test report.** NOT_RUN
+cells are the original planning values. Dynamic Routing core VM evidence is now
+recorded in the [21 November report](../../artifacts/m5-routing-finish-20261121/RESULTS.md);
+it does not certify every scenario/subcase below. Existing M1 artefacts prove their recorded M1 runs only. Every script,
 overlay, peer file and M5 command entry point below is PROPOSED for T26–T28.
 Do not run these commands against the current lab during the specification phase.
 
@@ -18,7 +20,7 @@ console and baseline snapshot before destructive test execution.
 
 | Node | Interface / address | Role and required return path |
 |---|---|---|
-| G1 / huy | ens33 192.0.2.2/24, ens37 192.168.10.1/24, ens38 10.20.0.1/24, ens39 192.168.100.1/24 | Existing WAN/LAN/DMZ/MGMT; add ens40 198.51.100.2/24 on a new isolated WAN2 segment for dual-link tests |
+| G1 / huy | ens33 192.0.2.2/24, ens37 192.168.10.1/24, ens38 10.20.0.1/24, ens39 192.168.100.1/24 | Preserve existing NICs; dual-link cases require a newly added isolated WAN2 NIC mapped by MAC as M5_WAN2_IF, address 198.51.100.2/24 |
 | R1 / existing wan | WAN1 192.0.2.1/24; new transit NIC 203.0.113.1/24 | FRR peer AS65010, router ID192.0.2.1; connected server network; LAN return route via G1 learned by test protocol |
 | R2 / new VM | WAN2 198.51.100.1/24; transit 203.0.113.2/24 | FRR peer AS65010, router ID198.51.100.1 |
 | S / new VM | transit203.0.113.10/24, gateway203.0.113.1 | Shared real traffic destination, TCP/HTTP18080; not two independent hosts advertising the same endpoint |
@@ -44,9 +46,12 @@ use ordinary default routes to R1, and set R1's LAN route via192.0.2.254.
 Two default gateways/VIPs must not be confused with two copies of session state.
 
 Peer interface names are mapped once by MAC at lab setup, recorded in nodes.env,
-then immutable for the run. G1's new ens40 name must be confirmed before applying
-the interface fixture; if different, use the existing domain Interface.Name
-mapping rather than hard-coding a guessed NIC. No test fault targets ens39.
+then immutable for the run. Resolve G1's M5_WAN2_IF from the newly added NIC MAC
+before applying a fixture; reject an empty or already-used mapping. The 2026-11-17
+preflight found ens40 already carrying DHCP 192.168.5.138/24 (MAC
+00:0c:29:fb:7e:84); it is not spare WAN2 capacity and must be preserved. Use
+domain Interface.SystemName rather than a guessed device name. No test fault
+targets ens39 or any existing management/recovery link.
 
 ## Common procedure C0: save, commit, collect, restore
 
@@ -114,7 +119,7 @@ curl -fsS -H "Authorization: Bearer $NGFW_TOKEN" "$API/api/v1/network-services/s
 
 Capture only case traffic for at most60s:
 `timeout 60 tcpdump -ni ens33 -s 160 -w wan1.pcap 'net 203.0.113.0/24 or tcp port 179 or ip proto 89'`;
-use ens40/LAN/DMZ as relevant. For TLS/backend cases capture TCP metadata and
+use verified M5_WAN2_IF/LAN/DMZ as relevant. For TLS/backend cases capture TCP metadata and
 synthetic test content only. FRR running config may contain authentication secrets;
 store generated **redacted** config/hash and structured status, not unredacted
 `show running-config` in shared evidence. Secret-reference files may be recorded,
@@ -250,7 +255,7 @@ interface exposed by SENTINEL. Start/end timestamps and exit codes are mandatory
   3. C0 remove that static; assert FRR path returns after reservation narrows.
   4. Lab inject one unrelated foreign route: ip route add 198.18.77.0/24 via 192.0.2.1 dev ens33 metric 777 proto 99; submit conflicting M1 route and record rejection.
 - **TRAFFIC GENERATOR:** Concurrent LAN->S TCP loop; MGMT curl remains up.
-- **EXPECTED RUNTIME:** Own static is protocol196 with exact claim; dynamic prefix excluded while reserved; foreign proto99 never replaced/deleted; unrelated OSPF/BGP routes retained.
+- **EXPECTED RUNTIME:** Own static is protocol200 with exact claim; dynamic prefix excluded while reserved; foreign proto99 never replaced/deleted; unrelated OSPF/BGP routes retained.
 - **EXPECTED PACKETS:** Routing follows installed owner; policy remains unchanged; temporary convergence measured.
 - **EVIDENCE:** C0 plus Before/after netlink route JSON; typed operation log; reservation artifacts (redacted); API error; pcap.
 - **CLEANUP:** Delete exact lab proto99 route using full key; C0 restores prior static provenance/reservations.
@@ -299,7 +304,7 @@ interface exposed by SENTINEL. Start/end timestamps and exit codes are mandatory
   3. Add an exact M1 static198.18.10.0/24 fixture and enable filtered M1_STATIC redistribution; compare peer advertisements.
   4. Toggle default_originate only with explicit route-map; compare 0.0.0.0/0 separately from more-specific prefixes; test localpref/MED/prepend on the expected import/export direction.
 - **TRAFFIC GENERATOR:** LAN approved /id works; TCP to unapproved test prefix fails under intended routing/security policy.
-- **EXPECTED RUNTIME:** Permit/deny and attribute values match; only explicitly allowed static exported; MGMT/local not leaked; proto196 recognized through filtered kernel redistribution.
+- **EXPECTED RUNTIME:** Permit/deny and attribute values match; only explicitly allowed static exported; MGMT/local not leaked; proto200 recognized through filtered kernel redistribution.
 - **EXPECTED PACKETS:** No packet path gained solely by unauthorized BGP advertisement.
 - **EVIDENCE:** C0 plus G1+peer JSON RIB/advertisement/attrs, kernel routes, config validation outputs.
 - **CLEANUP:** Remove exact peer test route/advertisement; C0.
@@ -344,7 +349,7 @@ interface exposed by SENTINEL. Start/end timestamps and exit codes are mandatory
 - **INITIAL CONFIG:** ecmp.json; equal same-AS paths and unrelated baseline NAT preserved.
 - **EXACT COMMANDS/API ACTIONS:**
   1. C0 commit; ip -j route show 203.0.113.0/24; record fib_multipath_hash_policy and participating rp_filter.
-  2. On G1 capture ens33 and ens40 simultaneously.
+  2. On G1 capture ens33 and verified M5_WAN2_IF simultaneously.
   3. On LAN: python3 tests/integration/m5/traffic.py client --host 203.0.113.10 --port 18080 --connections 200 --new-source-port --jsonl ecmp.jsonl.
 - **TRAFFIC GENERATOR:** 200 independent TCP flows (distinct source ports), request ID each; selected flows reused separately.
 - **EXPECTED RUNTIME:** FRR selected multipath and kernel route has both next hops; hash policy lease1 and permitted per-interface source-validation settings.
