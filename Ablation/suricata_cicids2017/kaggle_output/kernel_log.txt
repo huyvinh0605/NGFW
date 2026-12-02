@@ -1,0 +1,168 @@
+/usr/local/lib/python3.13/dist-packages/nbformat/validator.py:434: MissingIDFieldWarning: Cell is missing an id field, this will become a hard error in future nbformat versions. You may want to use `normalize()` on your notebooks before validations (available since nbformat 5.1.4). Previous versions of nbformat are fixing this issue transparently, and will stop doing so in the future.
+  _validate(nbdict, ref, version, version_minor, relax_add_props)
+0.00s - Debugger warning: It seems that frozen modules are being used, which may
+0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+0.00s - to python to disable frozen modules.
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+0.00s - Debugger warning: It seems that frozen modules are being used, which may
+0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+0.00s - to python to disable frozen modules.
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+wednesday  pcap=/kaggle/input/datasets/congyuanxu/cicids2017/Wednesday-WorkingHours/Wednesday-WorkingHours.pcap (13.42 GB)
+           gt=/kaggle/input/datasets/ernie55ernie/improved-cicids2017-and-csecicids2018/CICIDS2017_improved/wednesday.csv
+friday     pcap=/kaggle/input/datasets/congyuanxu/cicids2017/Friday-WorkingHours/Friday-WorkingHours.pcap (8.84 GB)
+           gt=/kaggle/input/datasets/ernie55ernie/improved-cicids2017-and-csecicids2018/CICIDS2017_improved/friday.csv
+wednesday: md5 expected=a8c9cd0ea22e3df6acc1c5972f38f0bf got=a8c9cd0ea22e3df6acc1c5972f38f0bf -> OK (64s)
+friday: md5 expected=7366c552425956e610bd69f57feb7e7a got=7366c552425956e610bd69f57feb7e7a -> OK (51s)
+$ cat /etc/os-release | head -3; nproc; free -g | head -2; df -h /tmp /kaggle/working | tail -2
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+4
+               total        used        free      shared  buff/cache   available
+Mem:              31           1          13           0          17          30
+overlay         8.0T  7.1T  967G  89% /
+/dev/loop2       20G  212K   20G   1% /kaggle/working
+
+OISF PPA added
+$ suricata -V
+This is Suricata version 8.0.8 RELEASE
+
+$ suricata-update --no-test --no-reload -o /var/lib/suricata/rules 2>&1 | tail -15
+6/11/2026 -- 06:16:33 - <Info> -- Loading distribution rule file /usr/share/suricata/rules/stream-events.rules
+6/11/2026 -- 06:16:33 - <Info> -- Loading distribution rule file /usr/share/suricata/rules/tls-events.rules
+6/11/2026 -- 06:16:33 - <Info> -- Ignoring file 78e15230250473a88dad7eeb1f47b775/rules/emerging-deleted.rules
+6/11/2026 -- 06:16:36 - <Info> -- Loaded 69345 rules.
+6/11/2026 -- 06:16:36 - <Info> -- Disabled 16 rules.
+6/11/2026 -- 06:16:36 - <Info> -- Enabled 0 rules.
+6/11/2026 -- 06:16:36 - <Info> -- Modified 0 rules.
+6/11/2026 -- 06:16:36 - <Info> -- Dropped 0 rules.
+6/11/2026 -- 06:16:37 - <Info> -- Enabled 136 rules for flowbit dependencies.
+6/11/2026 -- 06:16:37 - <Info> -- Creating directory /var/lib/suricata/rules.
+6/11/2026 -- 06:16:37 - <Info> -- Backing up current rules.
+6/11/2026 -- 06:16:37 - <Info> -- Writing rules to /var/lib/suricata/rules/suricata.rules: total: 69345; enabled: 53376; added: 69345; removed 0; modified: 0
+6/11/2026 -- 06:16:37 - <Info> -- Writing /var/lib/suricata/rules/classification.config
+6/11/2026 -- 06:16:37 - <Info> -- Skipping test, disabled by configuration.
+6/11/2026 -- 06:16:37 - <Info> -- Done.
+
+ET Open enabled rules: 53376
+$ suricata -T -c /kaggle/working/results/suricata.yaml -v 2>&1 | tail -8
+Info: app-layer-htp-mem: HTTP memcap: 4294967296
+Info: suricata: Preparing unexpected signal handling
+Info: logopenfile: eve-log output device (regular) initialized: eve.json
+Info: logopenfile: stats output device (regular) initialized: stats.log
+Info: detect: 2 rule files processed. 53382 rules successfully loaded, 0 rules failed, 0 rules skipped
+Info: threshold-config: Threshold config parsed: 0 rule(s) found
+Info: detect: 53387 signatures processed. 1250 are IP-only rules, 4531 are inspecting packet payload, 47364 inspect application layer, 111 are decoder event only
+Notice: suricata: Configuration provided was successfully loaded. Exiting.
+
+{
+ "vars.address-groups.HOME_NET": "[192.168.10.0/24]",
+ "vars.address-groups.EXTERNAL_NET": "!$HOME_NET",
+ "flow.memcap": "4gb",
+ "stream.memcap": "4gb",
+ "stream.reassembly.memcap": "8gb"
+}
+wednesday: 13,788,878 pkts, encap=ether, snaplen=file hdr: (not set), pcap 2017-07-05 11:42:42.084372044+00:00 .. 2017-07-05 20:10:19.780725002+00:00, first GT flow 2017-07-05 11:42:42.084372+00:00 (offset -0.0s)
+friday: 9,997,874 pkts, encap=ether, snaplen=file hdr: (not set), pcap 2017-07-07 11:59:39.599128008+00:00 .. 2017-07-07 20:02:41.169107914+00:00, first GT flow 2017-07-07 11:59:50.315195+00:00 (offset +10.7s)
+== wednesday: 2.8 min
+Info: logopenfile: stats output device (regular) initialized: stats.log
+Info: detect: 2 rule files processed. 53382 rules successfully loaded, 0 rules failed, 0 rules skipped
+Info: threshold-config: Threshold config parsed: 0 rule(s) found
+Info: detect: 53387 signatures processed. 1250 are IP-only rules, 4531 are inspecting packet payload, 47364 inspect application layer, 111 are decoder event only
+Info: pcap: Starting file run for /kaggle/input/datasets/congyuanxu/cicids2017/Wednesday-WorkingHours/Wednesday-WorkingHours.pcap
+Notice: threads: Threads created -> RX: 1 W: 4 FM: 1 FR: 1   Engine started.
+Info: checksum: No packets with invalid checksum, assuming checksum offloading is NOT used
+Info: pcap: pcap file /kaggle/input/datasets/congyuanxu/cicids2017/Wednesday-WorkingHours/Wednesday-WorkingHours.pcap end of file reached (pcap err code 0)
+Notice: suricata: Signal Received.  Stopping engine.
+Info: suricata: time elapsed 154.326s
+Notice: pcap: read 1 file, 13788878 packets, 12960792765 bytes
+Info: counters: Alerts: 2666563
+eve.json: 1661 MB
+== friday: 2.0 min
+Info: logopenfile: stats output device (regular) initialized: stats.log
+Info: detect: 2 rule files processed. 53382 rules successfully loaded, 0 rules failed, 0 rules skipped
+Info: threshold-config: Threshold config parsed: 0 rule(s) found
+Info: detect: 53387 signatures processed. 1250 are IP-only rules, 4531 are inspecting packet payload, 47364 inspect application layer, 111 are decoder event only
+Info: pcap: Starting file run for /kaggle/input/datasets/congyuanxu/cicids2017/Friday-WorkingHours/Friday-WorkingHours.pcap
+Info: checksum: No packets with invalid checksum, assuming checksum offloading is NOT used
+Notice: threads: Threads created -> RX: 1 W: 4 FM: 1 FR: 1   Engine started.
+Info: pcap: pcap file /kaggle/input/datasets/congyuanxu/cicids2017/Friday-WorkingHours/Friday-WorkingHours.pcap end of file reached (pcap err code 0)
+Notice: suricata: Signal Received.  Stopping engine.
+Info: suricata: time elapsed 104.082s
+Notice: pcap: read 1 file, 9997874 packets, 8507404084 bytes
+Info: counters: Alerts: 1737285
+eve.json: 1183 MB
+== wednesday: capinfos=13,788,878  suricata_read=13788878  stats.decoder.pkts=13788878
+   non-zero health counters: {
+ "tcp.reassembly_gap": 2069,
+ "app_layer.error.tls.gap": 461,
+ "app_layer.error.krb5_tcp.gap": 1,
+ "memcap.pressure": 2,
+ "memcap.pressure_max": 4,
+ "http.byterange.memcap": 104857600,
+ "ippair.memcap": 536870912,
+ "host.memcap": 536870912
+}
+   WARNING: capacity limits were hit -> some traffic may not have been inspected: {'memcap.pressure': 2, 'memcap.pressure_max': 4, 'http.byterange.memcap': 104857600, 'ippair.memcap': 536870912, 'host.memcap': 536870912}
+== friday: capinfos=9,997,874  suricata_read=9997874  stats.decoder.pkts=9997874
+   non-zero health counters: {
+ "tcp.reassembly_gap": 2008,
+ "app_layer.error.tls.gap": 267,
+ "memcap.pressure": 3,
+ "memcap.pressure_max": 5,
+ "http.byterange.memcap": 104857600,
+ "ippair.memcap": 536870912,
+ "host.memcap": 536870912
+}
+   WARNING: capacity limits were hit -> some traffic may not have been inspected: {'memcap.pressure': 3, 'memcap.pressure_max': 5, 'http.byterange.memcap': 104857600, 'ippair.memcap': 536870912, 'host.memcap': 536870912}
+Writing /kaggle/working/eval_lib.py
+wednesday: GT 496,641 flows | alerts 2,666,563 | suricata flows 471,217 (45s)
+   GT labels: {'BENIGN': 319120, 'DoS Hulk': 158468, 'DoS GoldenEye': 7567, 'DoS Slowloris': 3859, 'DoS Slowhttptest - Attempted': 3368, 'DoS Slowloris - Attempted': 1847, 'DoS Slowhttptest': 1740, 'DoS Hulk - Attempted': 581, 'DoS GoldenEye - Attempted': 80, 'Heartbleed': 11}
+friday: GT 547,557 flows | alerts 1,737,285 | suricata flows 524,643 (33s)
+   GT labels: {'BENIGN': 288544, 'Portscan': 159066, 'DDoS': 95144, 'Botnet - Attempted': 4067, 'Botnet': 736}
+== wednesday: alert -> GT label: {'BENIGN': 1899748, 'DoS Hulk': 695238, 'DoS GoldenEye': 22311, 'DoS Slowhttptest - Attempted': 18301, 'Heartbleed': 14866, 'UNMATCHED': 9005, 'DoS Slowhttptest': 2588, 'DoS Slowloris - Attempted': 1822, 'DoS Slowloris': 1575, 'DoS Hulk - Attempted': 1101, 'DoS GoldenEye - Attempted': 8}
+== friday: alert -> GT label: {'BENIGN': 1213752, 'DDoS': 358325, 'Portscan': 156310, 'UNMATCHED': 8098, 'Botnet': 800}
+===== wednesday / DoS Hulk: top signatures on TARGET flows
+===== wednesday: top signatures on BENIGN flows (false positives)
+===== friday / Portscan: top signatures on TARGET flows
+===== friday: top signatures on BENIGN flows (false positives)
+$ ls -la /kaggle/working/results
+total 249984
+drwxr-xr-x 2 root root     4096 Nov  6 06:26 .
+drwxr-xr-x 4 root root     4096 Nov  6 06:22 ..
+-rw-r--r-- 1 root root 46574440 Nov  6 06:25 alerts_labeled_friday.parquet
+-rw-r--r-- 1 root root 64204609 Nov  6 06:25 alerts_labeled_wednesday.parquet
+-rw-r--r-- 1 root root      366 Nov  6 06:17 capinfos_friday.txt
+-rw-r--r-- 1 root root      374 Nov  6 06:17 capinfos_wednesday.txt
+-rw-r--r-- 1 root root      227 Nov  6 06:24 coverage.csv
+-rw-r--r-- 1 root root    11239 Nov  6 06:26 eval_lib.py
+-rw-r--r-- 1 root root 24754921 Nov  6 06:26 eve_alerts_friday.json.gz
+-rw-r--r-- 1 root root 34929334 Nov  6 06:25 eve_alerts_wednesday.json.gz
+-rw-r--r-- 1 root root     2241 Nov  6 06:26 feed_checks.json
+-rw-r--r-- 1 root root     1337 Nov  6 06:16 local.rules
+-rw-r--r-- 1 root root     1059 Nov  6 06:25 metrics_episode_level.csv
+-rw-r--r-- 1 root root     2560 Nov  6 06:25 metrics_flow_level.csv
+-rw-r--r-- 1 root root   253975 Nov  6 06:26 stats_friday.log
+-rw-r--r-- 1 root root   370051 Nov  6 06:25 stats_wednesday.log
+-rw-r--r-- 1 root root    11350 Nov  6 06:26 summary.json
+-rw-r--r-- 1 root root 20235286 Nov  6 06:25 suricata_flows_friday.parquet
+-rw-r--r-- 1 root root 18347978 Nov  6 06:25 suricata_flows_wednesday.parquet
+-rw-r--r-- 1 root root     2218 Nov  6 06:26 suricata_friday.log
+-rw-r--r-- 1 root root 46071374 Nov  6 06:16 suricata.rules
+-rw-r--r-- 1 root root     1433 Nov  6 06:22 suricata_stdout_friday.log
+-rw-r--r-- 1 root root     1447 Nov  6 06:20 suricata_stdout_wednesday.log
+-rw-r--r-- 1 root root     2232 Nov  6 06:25 suricata_wednesday.log
+-rw-r--r-- 1 root root    10827 Nov  6 06:16 suricata.yaml
+-rw-r--r-- 1 root root   134432 Nov  6 06:25 timeline.png
+
+/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+  cells[i][c] = re.sub('\\\\\|', '|', cell)
+/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+  text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[NbConvertApp] Converting notebook __notebook__.ipynb to notebook
+[NbConvertApp] Writing 270439 bytes to __notebook__.ipynb
+[NbConvertApp] Converting notebook __notebook__.ipynb to html
+[NbConvertApp] Support files will be in __results___files/
+[NbConvertApp] Making directory __results___files
+[NbConvertApp] Writing 512566 bytes to __results__.html

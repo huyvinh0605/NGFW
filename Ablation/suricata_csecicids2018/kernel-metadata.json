@@ -1,0 +1,19 @@
+{
+  "id": "huudatnguyen/suricata-cse-cic-ids2018-dos-hulk",
+  "title": "Suricata CSE-CIC-IDS2018 DoS Hulk",
+  "code_file": "notebook.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "ernie55ernie/improved-cicids2017-and-csecicids2018"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "huudatnguyen/suricata-cicids2017-dos-hulk-portscan"
+  ],
+  "model_sources": []
+}

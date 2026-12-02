@@ -1,0 +1,13 @@
+ruleset,alerts,alerts_tied,queries,queries_tied,share_alerts_tied,day
+all_alerts,382768,0,381302,0,0.0,wednesday
+etopen_all,26714,0,25250,0,0.0,wednesday
+etopen_no_engine,1461,0,1397,0,0.0,wednesday
+local_only,356038,0,356036,0,0.0,wednesday
+etopen+local,357499,0,357433,0,0.0,wednesday
+etopen_scan_enabled,1477,0,1413,0,0.0,wednesday
+all_alerts,347173,0,345705,0,0.0,friday
+etopen_all,22202,0,20901,0,0.0,friday
+etopen_no_engine,1763,0,1668,0,0.0,friday
+local_only,324703,0,324703,0,0.0,friday
+etopen+local,326466,0,326215,0,0.0,friday
+etopen_scan_enabled,2031,0,1927,0,0.0,friday

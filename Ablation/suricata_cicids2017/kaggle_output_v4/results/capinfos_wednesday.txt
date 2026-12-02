@@ -1,0 +1,8 @@
+File name:           /kaggle/input/datasets/congyuanxu/cicids2017/Wednesday-WorkingHours/Wednesday-WorkingHours.pcap
+File encapsulation:  ether
+Packet size limit:   file hdr: (not set)
+Number of packets:   13788878
+File size:           13420789612 bytes
+Capture duration:    30457.696353 seconds
+First packet time:   1499254962.084372
+Last packet time:    1499285419.780725

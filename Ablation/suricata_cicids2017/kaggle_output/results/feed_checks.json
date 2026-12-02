@@ -1,0 +1,73 @@
+{
+  "wednesday": {
+    "md5_ok": true,
+    "packets": 13788878,
+    "first_epoch": 1499254962.084372,
+    "last_epoch": 1499285419.780725,
+    "encapsulation": "ether",
+    "snaplen": "file hdr: (not set)",
+    "gt_minus_pcap_start_s": -1.0000000000287557e-06,
+    "suricata_pkts_read": 13788878,
+    "stats_decoder_pkts": 13788878,
+    "health_counters_nonzero": {
+      "tcp.reassembly_gap": 2069,
+      "app_layer.error.tls.gap": 461,
+      "app_layer.error.krb5_tcp.gap": 1,
+      "memcap.pressure": 2,
+      "memcap.pressure_max": 4,
+      "http.byterange.memcap": 104857600,
+      "ippair.memcap": 536870912,
+      "host.memcap": 536870912
+    },
+    "runtime_s": 169.72763061523438,
+    "all_packets_read": true,
+    "capacity_limits_hit": {
+      "memcap.pressure": 2,
+      "memcap.pressure_max": 4,
+      "http.byterange.memcap": 104857600,
+      "ippair.memcap": 536870912,
+      "host.memcap": 536870912
+    },
+    "target_flow_coverage": 1.0
+  },
+  "friday": {
+    "md5_ok": true,
+    "packets": 9997874,
+    "first_epoch": 1499428779.599128,
+    "last_epoch": 1499457761.169108,
+    "encapsulation": "ether",
+    "snaplen": "file hdr: (not set)",
+    "gt_minus_pcap_start_s": 10.716066,
+    "suricata_pkts_read": 9997874,
+    "stats_decoder_pkts": 9997874,
+    "health_counters_nonzero": {
+      "tcp.reassembly_gap": 2008,
+      "app_layer.error.tls.gap": 267,
+      "memcap.pressure": 3,
+      "memcap.pressure_max": 5,
+      "http.byterange.memcap": 104857600,
+      "ippair.memcap": 536870912,
+      "host.memcap": 536870912
+    },
+    "runtime_s": 119.34890842437744,
+    "all_packets_read": true,
+    "capacity_limits_hit": {
+      "memcap.pressure": 3,
+      "memcap.pressure_max": 5,
+      "http.byterange.memcap": 104857600,
+      "ippair.memcap": 536870912,
+      "host.memcap": 536870912
+    },
+    "target_flow_coverage": 0.9999874266027938
+  },
+  "config": {
+    "suricata_version": "This is Suricata version 8.0.8 RELEASE",
+    "et_open_enabled_rules": 53376,
+    "vars.address-groups.HOME_NET": "[192.168.10.0/24]",
+    "vars.address-groups.EXTERNAL_NET": "!$HOME_NET",
+    "flow.memcap": "4gb",
+    "stream.memcap": "4gb",
+    "stream.reassembly.memcap": "8gb",
+    "checksum_checks": "disabled (-k none)"
+  }
+}

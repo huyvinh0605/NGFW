@@ -1,0 +1,121 @@
+{
+  "paper": "Moczkodan & Ragab, arXiv:2606.11098 (2026)",
+  "seeds": [
+    2,
+    42,
+    123
+  ],
+  "T": 20,
+  "features": 81,
+  "device": "cuda",
+  "max_epochs": 30,
+  "quick": false,
+  "suricata_consistency_checks": [
+    {
+      "task": "2017_dos_hulk",
+      "ruleset": "etopen_all",
+      "kernel": "2177/156291/6599/312521",
+      "here": "2177/156291/6599/312521",
+      "identical": true
+    },
+    {
+      "task": "2017_dos_hulk",
+      "ruleset": "etopen_no_engine",
+      "kernel": "0/158468/871/318249",
+      "here": "0/158468/871/318249",
+      "identical": true
+    },
+    {
+      "task": "2017_dos_hulk",
+      "ruleset": "local_only",
+      "kernel": "156993/1475/75/319045",
+      "here": "156993/1475/75/319045",
+      "identical": true
+    },
+    {
+      "task": "2017_dos_hulk",
+      "ruleset": "etopen+local",
+      "kernel": "156993/1475/946/318174",
+      "here": "156993/1475/946/318174",
+      "identical": true
+    },
+    {
+      "task": "2017_dos_hulk",
+      "ruleset": "etopen_scan_enabled",
+      "kernel": "0/158468/872/318248",
+      "here": "0/158468/872/318248",
+      "identical": true
+    },
+    {
+      "task": "2017_portscan",
+      "ruleset": "etopen_all",
+      "kernel": "180/158886/6896/281648",
+      "here": "180/158886/6896/281648",
+      "identical": true
+    },
+    {
+      "task": "2017_portscan",
+      "ruleset": "etopen_no_engine",
+      "kernel": "180/158886/715/287829",
+      "here": "180/158886/715/287829",
+      "identical": true
+    },
+    {
+      "task": "2017_portscan",
+      "ruleset": "local_only",
+      "kernel": "155945/3121/1093/287451",
+      "here": "155945/3121/1093/287451",
+      "identical": true
+    },
+    {
+      "task": "2017_portscan",
+      "ruleset": "etopen+local",
+      "kernel": "155969/3097/1808/286736",
+      "here": "155969/3097/1808/286736",
+      "identical": true
+    },
+    {
+      "task": "2017_portscan",
+      "ruleset": "etopen_scan_enabled",
+      "kernel": "216/158850/764/287780",
+      "here": "216/158850/764/287780",
+      "identical": true
+    },
+    {
+      "task": "2018_dos_hulk",
+      "ruleset": "etopen_all",
+      "kernel": "0/1803160/35/1572",
+      "here": "0/1803160/35/1572",
+      "identical": true
+    },
+    {
+      "task": "2018_dos_hulk",
+      "ruleset": "etopen_no_engine",
+      "kernel": "0/1803160/33/1574",
+      "here": "0/1803160/33/1574",
+      "identical": true
+    },
+    {
+      "task": "2018_dos_hulk",
+      "ruleset": "local_only",
+      "kernel": "1802701/459/92/1515",
+      "here": "1802701/459/92/1515",
+      "identical": true
+    },
+    {
+      "task": "2018_dos_hulk",
+      "ruleset": "etopen+local",
+      "kernel": "1802701/459/125/1482",
+      "here": "1802701/459/125/1482",
+      "identical": true
+    },
+    {
+      "task": "2018_dos_hulk",
+      "ruleset": "etopen_scan_enabled",
+      "kernel": "0/1803160/138/1469",
+      "here": "0/1803160/138/1469",
+      "identical": true
+    }
+  ],
+  "runtime_s": 3175
+}

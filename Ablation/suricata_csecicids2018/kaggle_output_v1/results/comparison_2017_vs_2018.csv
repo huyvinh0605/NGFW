@@ -1,0 +1,31 @@
+scope,ruleset,mode,TP,FN,FP,TN,recall,precision,f1,fpr,alerts,alerts_on_target,episode_detected,time_to_first_alert_s,top_sigs_on_target
+2017 whole-network,etopen_all,any_alert,2177,156291,6599,312521,0.013737789332862155,0.24806289881494986,0.026033818851498414,0.02067874153923289,26714,4695,True,0.017709,"SURICATA STREAM Packet with invalid timestamp (2,021); SURICATA STREAM Packet with invalid ack (1,273); SURICATA STREAM SHUTDOWN RST invalid ack (1,273)"
+2017 whole-network,etopen_all,typed_alert,0,158468,0,319120,0.0,,0.0,0.0,4,0,True,0.017709,
+2017 whole-network,etopen_no_engine,any_alert,0,158468,871,318249,0.0,0.0,0.0,0.0027293807971922788,1461,0,False,,
+2017 whole-network,etopen_no_engine,typed_alert,0,158468,0,319120,0.0,,0.0,0.0,4,0,False,,
+2017 whole-network,local_only,any_alert,156993,1475,75,319045,0.9906921271171467,0.9995224998089999,0.9950877237462604,0.00023502130859864628,356038,322917,True,0.0,"LOCAL SCAN possible TCP SYN port scan from single source (rate) (172,815); LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 whole-network,local_only,typed_alert,150095,8373,0,319120,0.9471628341368604,1.0,0.9728645365776194,0.0,154320,150102,True,0.0,"LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 whole-network,etopen+local,any_alert,156993,1475,946,318174,0.9906921271171467,0.9940103457664035,0.9923484625814221,0.002964402105790925,357499,322917,True,0.0,"LOCAL SCAN possible TCP SYN port scan from single source (rate) (172,815); LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 whole-network,etopen+local,typed_alert,150095,8373,0,319120,0.9471628341368604,1.0,0.9728645365776194,0.0,154324,150102,True,0.0,"LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 whole-network,etopen_scan_enabled,any_alert,0,158468,872,318248,0.0,0.0,0.0,0.0027325144146402606,1477,0,False,,
+2017 whole-network,etopen_scan_enabled,typed_alert,0,158468,0,319120,0.0,,0.0,0.0,4,0,False,,
+2017 victim-only,etopen_all,any_alert,2177,156291,541,8725,0.013737789332862155,0.8009565857247977,0.027012271537230282,0.05838549535937837,26714,4695,True,0.017709,"SURICATA STREAM Packet with invalid timestamp (2,021); SURICATA STREAM Packet with invalid ack (1,273); SURICATA STREAM SHUTDOWN RST invalid ack (1,273)"
+2017 victim-only,etopen_all,typed_alert,0,158468,0,9266,0.0,,0.0,0.0,4,0,True,0.017709,
+2017 victim-only,etopen_no_engine,any_alert,0,158468,0,9266,0.0,,0.0,0.0,1461,0,False,,
+2017 victim-only,etopen_no_engine,typed_alert,0,158468,0,9266,0.0,,0.0,0.0,4,0,False,,
+2017 victim-only,local_only,any_alert,156993,1475,75,9191,0.9906921271171467,0.9995224998089999,0.9950877237462604,0.008094107489747464,356038,322917,True,0.0,"LOCAL SCAN possible TCP SYN port scan from single source (rate) (172,815); LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 victim-only,local_only,typed_alert,150095,8373,0,9266,0.9471628341368604,1.0,0.9728645365776194,0.0,154320,150102,True,0.0,"LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 victim-only,etopen+local,any_alert,156993,1475,75,9191,0.9906921271171467,0.9995224998089999,0.9950877237462604,0.008094107489747464,357499,322917,True,0.0,"LOCAL SCAN possible TCP SYN port scan from single source (rate) (172,815); LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 victim-only,etopen+local,typed_alert,150095,8373,0,9266,0.9471628341368604,1.0,0.9728645365776194,0.0,154324,150102,True,0.0,"LOCAL DOS possible HTTP GET flood from single source (rate) (150,102)"
+2017 victim-only,etopen_scan_enabled,any_alert,0,158468,0,9266,0.0,,0.0,0.0,1477,0,False,,
+2017 victim-only,etopen_scan_enabled,typed_alert,0,158468,0,9266,0.0,,0.0,0.0,4,0,False,,
+2018 victim-only,etopen_all,any_alert,0,1803160,35,1572,0.0,0.0,0.0,0.021779713752333542,85,0,False,,
+2018 victim-only,etopen_all,typed_alert,0,1803160,0,1607,0.0,,0.0,0.0,0,0,False,,
+2018 victim-only,etopen_no_engine,any_alert,0,1803160,33,1574,0.0,0.0,0.0,0.020535158680771624,83,0,False,,
+2018 victim-only,etopen_no_engine,typed_alert,0,1803160,0,1607,0.0,,0.0,0.0,0,0,False,,
+2018 victim-only,local_only,any_alert,1802701,459,92,1515,0.9997454468821403,0.9999489680734283,0.999847197120983,0.05724953329184816,3747947,3672057,True,1.6e-08,"LOCAL SCAN possible TCP SYN port scan from single source (rate) (1,876,978); LOCAL DOS possible HTTP GET flood from single source (rate) (1,795,079)"
+2018 victim-only,local_only,typed_alert,1795079,8081,0,1607,0.9955184232125823,1.0,0.9977541791971016,0.0,1795260,1795079,True,1.6e-08,"LOCAL DOS possible HTTP GET flood from single source (rate) (1,795,079)"
+2018 victim-only,etopen+local,any_alert,1802701,459,125,1482,0.9997454468821403,0.9999306644124281,0.9998380470695117,0.0777846919726198,3748030,3672057,True,1.6e-08,"LOCAL SCAN possible TCP SYN port scan from single source (rate) (1,876,978); LOCAL DOS possible HTTP GET flood from single source (rate) (1,795,079)"
+2018 victim-only,etopen+local,typed_alert,1795079,8081,0,1607,0.9955184232125823,1.0,0.9977541791971016,0.0,1795260,1795079,True,1.6e-08,"LOCAL DOS possible HTTP GET flood from single source (rate) (1,795,079)"
+2018 victim-only,etopen_scan_enabled,any_alert,0,1803160,138,1469,0.0,0.0,0.0,0.08587429993777225,188,0,False,,
+2018 victim-only,etopen_scan_enabled,typed_alert,0,1803160,0,1607,0.0,,0.0,0.0,0,0,False,,

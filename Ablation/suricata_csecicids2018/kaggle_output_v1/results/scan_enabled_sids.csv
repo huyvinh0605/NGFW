@@ -1,0 +1,82 @@
+sid,action,msg
+2000536,alert,ET SCAN NMAP -sO
+2000537,alert,ET SCAN NMAP -sS window 2048
+2000538,alert,ET SCAN NMAP -sA (1)
+2000540,alert,ET SCAN NMAP -sA (2)
+2000543,alert,ET SCAN NMAP -f -sF
+2000544,alert,ET SCAN NMAP -f -sN
+2000545,alert,ET SCAN NMAP -f -sV
+2000546,alert,ET SCAN NMAP -f -sX
+2001553,alert,ET SCAN Possible SSL Brute Force attack or Site Crawl
+2001569,alert,ET SCAN Behavioral Unusual Port 445 traffic Potential Scan or Infection
+2001579,alert,ET SCAN Behavioral Unusual Port 139 traffic Potential Scan or Infection
+2001904,alert,"ET SCAN Behavioral Unusually fast inbound Telnet Connections, Potential Scan or Brute Force"
+2002833,alert,ET SCAN Yahoo Crawler Crawl
+2002911,alert,ET SCAN Potential VNC Scan 5900-5920
+2002973,alert,"ET SCAN Behavioral Unusual Port 3127 traffic, Potential Scan or Backdoor"
+2003634,alert,ET SCAN Suspicious User-Agent - get-minimal - Possible Vuln Scan
+2003870,alert,ET SCAN ProxyReconBot POST method to Mail
+2008230,alert,"ET SCAN Behavioral Unusually fast outbound Telnet Connections, Potential Scan or Brute Force"
+2009286,alert,ET SCAN Modbus Scanning detected
+2009476,alert,ET SCAN Possible jBroFuzz Fuzzer Detected
+2009582,alert,ET SCAN NMAP -sS window 1024
+2009583,alert,ET SCAN NMAP -sS window 3072
+2009584,alert,ET SCAN NMAP -sS window 4096
+2009749,alert,"ET SCAN Unusually Fast 403 Error Messages, Possible Web Application Scan"
+2009767,alert,"ET SCAN Multiple NBTStat Query Responses to External Destination, Possible Automated Windows Network Enumeration"
+2009768,alert,"ET SCAN NBTStat Query Response to External Destination, Possible Windows Network Enumeration"
+2009884,alert,"ET SCAN Unusually Fast 400 Error Messages (Bad Request), Possible Web Application Scan"
+2009885,alert,"ET SCAN Unusually Fast 404 Error Messages (Page Not Found), Possible Web Application Scan/Directory Guessing Attack"
+2010343,alert,ET SCAN pangolin SQL injection tool
+2010938,alert,ET SCAN Suspicious inbound to mSQL port 4333
+2011031,alert,ET SCAN HTTP GET invalid method case
+2011032,alert,ET SCAN HTTP POST invalid method case
+2011033,alert,ET SCAN HTTP HEAD invalid method case
+2011034,alert,ET SCAN HTTP OPTIONS invalid method case
+2011367,alert,ET SCAN Malformed Packet SYN FIN
+2011368,alert,ET SCAN Malformed Packet SYN RST
+2012755,alert,ET SCAN Possible SQLMAP Scan
+2013116,alert,ET SCAN Potential muieblackcat scanner double-URI and HTTP library
+2013473,alert,ET SCAN Apache mod_deflate DoS via many multiple byte Range values
+2014022,alert,ET SCAN Gootkit Scanner User-Agent Inbound
+2014893,alert,ET SCAN critical.io Scan
+2016763,alert,ET SCAN Non-Malicious SSH/SSL Scanner on the run
+2017142,alert,ET SCAN Arachni Web Scan
+2030345,alert,ET SCAN Zmap User-Agent (Outbound)
+2033338,alert,ET SCAN Baidu Spider Webcrawler User Agent - inbound
+2034838,alert,ET SCAN WordPress HelloThinkCMF Scan
+2100321,alert,GPL SCAN Finger Account Enumeration Attempt
+2100322,alert,GPL SCAN Finger Search Query
+2100323,alert,GPL SCAN Finger Root Query
+2100324,alert,GPL SCAN Finger Null Request
+2100325,alert,GPL SCAN Finger Probe 0 Attempt
+2100329,alert,GPL SCAN cybercop redirection
+2100330,alert,GPL SCAN Finger Redirection Attempt
+2100331,alert,GPL SCAN cybercop query
+2100332,alert,GPL SCAN Finger 0 Query
+2100333,alert,GPL SCAN Finger . query
+2100467,alert,GPL SCAN Nemesis v1.1 Echo
+2100469,alert,GPL SCAN PING NMAP
+2100471,alert,GPL SCAN icmpenum v1.1.1
+2100478,alert,GPL SCAN Broadscan Smurf Scanner
+2100527,alert,GPL SCAN same SRC/DST
+2100528,alert,GPL SCAN loopback traffic
+2100612,alert,GPL SCAN rusers query UDP
+2100613,alert,GPL SCAN myscan
+2100619,alert,GPL SCAN cybercop os probe
+2100623,alert,GPL SCAN NULL
+2100624,alert,GPL SCAN SYN FIN
+2100625,alert,GPL SCAN XMAS
+2100626,alert,GPL SCAN cybercop os PA12 attempt
+2100627,alert,GPL SCAN cybercop os SFU12 probe
+2100628,alert,GPL SCAN nmap TCP
+2100629,alert,GPL SCAN nmap fingerprint attempt
+2100637,alert,GPL SCAN Webtrends Scanner UDP Probe
+2100989,alert,GPL SCAN sensepost.exe command shell attempt
+2101099,alert,GPL SCAN cybercop scan
+2101133,alert,GPL SCAN cybercop os probe
+2101139,alert,GPL SCAN whisker HEAD/./
+2101228,alert,GPL SCAN nmap XMAS
+2101541,alert,GPL SCAN Finger Version Query
+2102230,alert,GPL SCAN NetGear router default password login attempt admin/password
+2103151,alert,GPL SCAN Finger / execution attempt

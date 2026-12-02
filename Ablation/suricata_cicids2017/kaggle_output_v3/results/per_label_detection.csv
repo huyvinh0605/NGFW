@@ -1,0 +1,61 @@
+ruleset,label,gt_flows,flows_alerted,share_alerted,day
+etopen_all,BENIGN,319120,44624,0.13983454499874656,wednesday
+etopen_all,DoS Hulk,158468,158441,0.9998296185980766,wednesday
+etopen_all,DoS GoldenEye,7567,7558,0.9988106250825954,wednesday
+etopen_all,DoS Slowloris,3859,278,0.07203938844260172,wednesday
+etopen_all,DoS Slowhttptest - Attempted,3368,421,0.125,wednesday
+etopen_all,DoS Slowloris - Attempted,1847,4,0.002165674066053059,wednesday
+etopen_all,DoS Slowhttptest,1740,408,0.23448275862068965,wednesday
+etopen_all,DoS Hulk - Attempted,581,25,0.043029259896729774,wednesday
+etopen_all,DoS GoldenEye - Attempted,80,0,0.0,wednesday
+etopen_all,Heartbleed,11,11,1.0,wednesday
+etopen_no_engine,BENIGN,319120,871,0.0027293807971922788,wednesday
+etopen_no_engine,DoS Hulk,158468,0,0.0,wednesday
+etopen_no_engine,DoS GoldenEye,7567,0,0.0,wednesday
+etopen_no_engine,DoS Slowloris,3859,0,0.0,wednesday
+etopen_no_engine,DoS Slowhttptest - Attempted,3368,0,0.0,wednesday
+etopen_no_engine,DoS Slowloris - Attempted,1847,0,0.0,wednesday
+etopen_no_engine,DoS Slowhttptest,1740,2,0.0011494252873563218,wednesday
+etopen_no_engine,DoS Hulk - Attempted,581,0,0.0,wednesday
+etopen_no_engine,DoS GoldenEye - Attempted,80,0,0.0,wednesday
+etopen_no_engine,Heartbleed,11,1,0.09090909090909091,wednesday
+local_only,BENIGN,319120,78,0.00024442216094259215,wednesday
+local_only,DoS Hulk,158468,156963,0.9905028144483429,wednesday
+local_only,DoS GoldenEye,7567,5953,0.7867054314787895,wednesday
+local_only,DoS Slowloris,3859,719,0.1863176988857217,wednesday
+local_only,DoS Slowhttptest - Attempted,3368,2808,0.833729216152019,wednesday
+local_only,DoS Slowloris - Attempted,1847,682,0.36924742826204654,wednesday
+local_only,DoS Slowhttptest,1740,1041,0.5982758620689655,wednesday
+local_only,DoS Hulk - Attempted,581,431,0.7418244406196214,wednesday
+local_only,DoS GoldenEye - Attempted,80,2,0.025,wednesday
+local_only,Heartbleed,11,0,0.0,wednesday
+etopen+local,BENIGN,319120,949,0.0029738029581348707,wednesday
+etopen+local,DoS Hulk,158468,156963,0.9905028144483429,wednesday
+etopen+local,DoS GoldenEye,7567,5953,0.7867054314787895,wednesday
+etopen+local,DoS Slowloris,3859,719,0.1863176988857217,wednesday
+etopen+local,DoS Slowhttptest - Attempted,3368,2808,0.833729216152019,wednesday
+etopen+local,DoS Slowloris - Attempted,1847,682,0.36924742826204654,wednesday
+etopen+local,DoS Slowhttptest,1740,1042,0.5988505747126437,wednesday
+etopen+local,DoS Hulk - Attempted,581,431,0.7418244406196214,wednesday
+etopen+local,DoS GoldenEye - Attempted,80,2,0.025,wednesday
+etopen+local,Heartbleed,11,1,0.09090909090909091,wednesday
+etopen_all,BENIGN,288544,40440,0.14015193523344793,friday
+etopen_all,Portscan,159066,263,0.001653401732614135,friday
+etopen_all,DDoS,95144,95122,0.9997687715462877,friday
+etopen_all,Botnet - Attempted,4067,0,0.0,friday
+etopen_all,Botnet,736,81,0.11005434782608696,friday
+etopen_no_engine,BENIGN,288544,717,0.0024848896528778973,friday
+etopen_no_engine,Portscan,159066,179,0.001125319049954107,friday
+etopen_no_engine,DDoS,95144,20,0.00021020768519297066,friday
+etopen_no_engine,Botnet - Attempted,4067,0,0.0,friday
+etopen_no_engine,Botnet,736,0,0.0,friday
+local_only,BENIGN,288544,1096,0.003798380836198292,friday
+local_only,Portscan,159066,155929,0.9802786264820892,friday
+local_only,DDoS,95144,93381,0.9814701925502396,friday
+local_only,Botnet - Attempted,4067,0,0.0,friday
+local_only,Botnet,736,0,0.0,friday
+etopen+local,BENIGN,288544,1810,0.0062728734612398805,friday
+etopen+local,Portscan,159066,155943,0.9803666402625325,friday
+etopen+local,DDoS,95144,93381,0.9814701925502396,friday
+etopen+local,Botnet - Attempted,4067,0,0.0,friday
+etopen+local,Botnet,736,0,0.0,friday

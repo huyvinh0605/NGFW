@@ -1,0 +1,29 @@
+item,2017,2018
+attack window (UTC),2017-07-05 13:43:23.194704+00:00 .. 2017-07-05 14:01:43.402013+00:00,2018-02-16 17:45:27.826665984+00:00 .. 2018-02-16 17:58:22.127973880+00:00
+attack duration (min),18.3,12.9
+DoS Hulk GT flows,"158,468 (victim-only 158,468)","1,803,160"
+target flows per minute,"8,642","139,725"
+packets in replayed capture,"13,788,878","18,895,248"
+attacker -> victim (derived from GT),172.16.0.1 -> 192.168.10.50 (100.0%),18.219.193.20 -> 172.31.69.25 (100.0%)
+GT clock shift applied,0 h (GT in UTC; GT-vs-PCAP start offset -0.0s),"+0 h (search over [-12, 12] h, margin 1.00)"
+decoder.max_pkt_size (bytes; > 1514 = coalesced frames),24874,8754
+HOME_NET,[192.168.10.0/24],[172.31.0.0/16]
+capture,one network-wide capture (mirror port),per-host capture on the victim (UCAP files)
+FPR negatives,"whole network 319,120 / victim-only 9,266","victim-only 1,607"
+suricata version,This is Suricata version 8.0.8 RELEASE,This is Suricata version 8.0.8 RELEASE
+ET Open enabled rules (default policy),53603,53603
+rules loaded,53690,53690
+ET ruleset identical (sid+rev of loaded rules),True,"{""rules_a"": 53684, ""rules_b"": 53684, ""common"": 53684, ""only_a"": 0, ""only_b"": 0, ""rev_differs"": 0, ""identical"": true}"
+pipeline,2017,2018 (this notebook)
+feed check: pcap_integrity,PASS,PASS
+feed check: all_packets_read,PASS,PASS
+feed check: no_capacity_limits_hit,PASS,PASS
+feed check: alert_queue_overflow_0,PASS,PASS
+feed check: invalid_checksum_alerts_0,PASS,PASS
+feed check: pcap_checksum_checks_off,PASS,PASS
+feed check: rules_loaded_eq_expected,PASS,PASS
+feed check: clock_aligned,PASS,PASS
+feed check: target_coverage_ge_0.99,PASS,PASS
+feed check: benign_best_shift_eq_target_shift,n/a (not recorded),PASS
+feed check: benign_coverage_ge_0.95,n/a (not recorded),PASS
+feed check: gt_hours_not_12h_suspect,n/a (not recorded),PASS

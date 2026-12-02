@@ -1,0 +1,70 @@
+ruleset,label,gt_flows,flows_alerted,share_alerted,scope
+local_only,BENIGN,319120,75,0.00023502130859864628,2017 whole-network
+local_only,DoS Hulk,158468,156993,0.9906921271171467,2017 whole-network
+local_only,DoS GoldenEye,7567,5856,0.7738866129245408,2017 whole-network
+local_only,DoS Slowloris,3859,696,0.180357605597305,2017 whole-network
+local_only,DoS Slowhttptest - Attempted,3368,2806,0.8331353919239906,2017 whole-network
+local_only,DoS Slowloris - Attempted,1847,727,0.3936112615051435,2017 whole-network
+local_only,DoS Slowhttptest,1740,1012,0.5816091954022988,2017 whole-network
+local_only,DoS Hulk - Attempted,581,426,0.7332185886402753,2017 whole-network
+local_only,DoS GoldenEye - Attempted,80,2,0.025,2017 whole-network
+local_only,Heartbleed,11,0,0.0,2017 whole-network
+sid_9000001_http_get_rate,BENIGN,319120,0,0.0,2017 whole-network
+sid_9000001_http_get_rate,DoS Hulk,158468,150095,0.9471628341368604,2017 whole-network
+sid_9000001_http_get_rate,DoS GoldenEye,7567,3790,0.5008589929959033,2017 whole-network
+sid_9000001_http_get_rate,DoS Slowloris,3859,106,0.02746825602487691,2017 whole-network
+sid_9000001_http_get_rate,DoS Slowhttptest - Attempted,3368,0,0.0,2017 whole-network
+sid_9000001_http_get_rate,DoS Slowloris - Attempted,1847,15,0.008121277747698972,2017 whole-network
+sid_9000001_http_get_rate,DoS Slowhttptest,1740,0,0.0,2017 whole-network
+sid_9000001_http_get_rate,DoS Hulk - Attempted,581,1,0.0017211703958691911,2017 whole-network
+sid_9000001_http_get_rate,DoS GoldenEye - Attempted,80,0,0.0,2017 whole-network
+sid_9000001_http_get_rate,Heartbleed,11,0,0.0,2017 whole-network
+sid_9000002_syn_rate,BENIGN,319120,75,0.00023502130859864628,2017 whole-network
+sid_9000002_syn_rate,DoS Hulk,158468,155467,0.9810624226973269,2017 whole-network
+sid_9000002_syn_rate,DoS GoldenEye,7567,4811,0.635786969737016,2017 whole-network
+sid_9000002_syn_rate,DoS Slowloris,3859,648,0.16791915003887017,2017 whole-network
+sid_9000002_syn_rate,DoS Slowhttptest - Attempted,3368,2806,0.8331353919239906,2017 whole-network
+sid_9000002_syn_rate,DoS Slowloris - Attempted,1847,727,0.3936112615051435,2017 whole-network
+sid_9000002_syn_rate,DoS Slowhttptest,1740,1012,0.5816091954022988,2017 whole-network
+sid_9000002_syn_rate,DoS Hulk - Attempted,581,426,0.7332185886402753,2017 whole-network
+sid_9000002_syn_rate,DoS GoldenEye - Attempted,80,2,0.025,2017 whole-network
+sid_9000002_syn_rate,Heartbleed,11,0,0.0,2017 whole-network
+local_only,DoS Hulk,158468,156993,0.9906921271171467,2017 victim-only
+local_only,BENIGN,9266,75,0.008094107489747464,2017 victim-only
+local_only,DoS GoldenEye,7567,5856,0.7738866129245408,2017 victim-only
+local_only,DoS Slowloris,3859,696,0.180357605597305,2017 victim-only
+local_only,DoS Slowhttptest - Attempted,3368,2806,0.8331353919239906,2017 victim-only
+local_only,DoS Slowloris - Attempted,1847,727,0.3936112615051435,2017 victim-only
+local_only,DoS Slowhttptest,1740,1012,0.5816091954022988,2017 victim-only
+local_only,DoS Hulk - Attempted,581,426,0.7332185886402753,2017 victim-only
+local_only,DoS GoldenEye - Attempted,80,2,0.025,2017 victim-only
+sid_9000001_http_get_rate,DoS Hulk,158468,150095,0.9471628341368604,2017 victim-only
+sid_9000001_http_get_rate,BENIGN,9266,0,0.0,2017 victim-only
+sid_9000001_http_get_rate,DoS GoldenEye,7567,3790,0.5008589929959033,2017 victim-only
+sid_9000001_http_get_rate,DoS Slowloris,3859,106,0.02746825602487691,2017 victim-only
+sid_9000001_http_get_rate,DoS Slowhttptest - Attempted,3368,0,0.0,2017 victim-only
+sid_9000001_http_get_rate,DoS Slowloris - Attempted,1847,15,0.008121277747698972,2017 victim-only
+sid_9000001_http_get_rate,DoS Slowhttptest,1740,0,0.0,2017 victim-only
+sid_9000001_http_get_rate,DoS Hulk - Attempted,581,1,0.0017211703958691911,2017 victim-only
+sid_9000001_http_get_rate,DoS GoldenEye - Attempted,80,0,0.0,2017 victim-only
+sid_9000002_syn_rate,DoS Hulk,158468,155467,0.9810624226973269,2017 victim-only
+sid_9000002_syn_rate,BENIGN,9266,75,0.008094107489747464,2017 victim-only
+sid_9000002_syn_rate,DoS GoldenEye,7567,4811,0.635786969737016,2017 victim-only
+sid_9000002_syn_rate,DoS Slowloris,3859,648,0.16791915003887017,2017 victim-only
+sid_9000002_syn_rate,DoS Slowhttptest - Attempted,3368,2806,0.8331353919239906,2017 victim-only
+sid_9000002_syn_rate,DoS Slowloris - Attempted,1847,727,0.3936112615051435,2017 victim-only
+sid_9000002_syn_rate,DoS Slowhttptest,1740,1012,0.5816091954022988,2017 victim-only
+sid_9000002_syn_rate,DoS Hulk - Attempted,581,426,0.7332185886402753,2017 victim-only
+sid_9000002_syn_rate,DoS GoldenEye - Attempted,80,2,0.025,2017 victim-only
+local_only,DoS Hulk,1803160,1802701,0.9997454468821403,2018 victim-only
+local_only,FTP-BruteForce - Attempted,105520,75370,0.7142721758908264,2018 victim-only
+local_only,BENIGN,1607,92,0.05724953329184816,2018 victim-only
+local_only,DoS Hulk - Attempted,86,86,1.0,2018 victim-only
+sid_9000001_http_get_rate,DoS Hulk,1803160,1795079,0.9955184232125823,2018 victim-only
+sid_9000001_http_get_rate,FTP-BruteForce - Attempted,105520,0,0.0,2018 victim-only
+sid_9000001_http_get_rate,BENIGN,1607,0,0.0,2018 victim-only
+sid_9000001_http_get_rate,DoS Hulk - Attempted,86,0,0.0,2018 victim-only
+sid_9000002_syn_rate,DoS Hulk,1803160,1796119,0.9960951884469487,2018 victim-only
+sid_9000002_syn_rate,FTP-BruteForce - Attempted,105520,75370,0.7142721758908264,2018 victim-only
+sid_9000002_syn_rate,BENIGN,1607,92,0.05724953329184816,2018 victim-only
+sid_9000002_syn_rate,DoS Hulk - Attempted,86,86,1.0,2018 victim-only

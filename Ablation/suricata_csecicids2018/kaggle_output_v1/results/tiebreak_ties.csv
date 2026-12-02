@@ -1,0 +1,7 @@
+ruleset,alerts,alerts_tied,queries,queries_tied,share_alerts_tied,day
+all_alerts,3748137,0,3748120,0,0.0,friday-16-02-2018
+etopen_all,85,0,68,0,0.0,friday-16-02-2018
+etopen_no_engine,83,0,66,0,0.0,friday-16-02-2018
+local_only,3747947,0,3747947,0,0.0,friday-16-02-2018
+etopen+local,3748030,0,3748013,0,0.0,friday-16-02-2018
+etopen_scan_enabled,188,0,171,0,0.0,friday-16-02-2018

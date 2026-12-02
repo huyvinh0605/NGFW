@@ -1,0 +1,76 @@
+{
+  "wednesday": {
+    "md5_ok": true,
+    "packets": 13788878,
+    "first_epoch": 1499254962.084372,
+    "last_epoch": 1499285419.780725,
+    "encapsulation": "ether",
+    "snaplen": "file hdr: (not set)",
+    "gt_minus_pcap_start_s": -1.0000000000287557e-06,
+    "suricata_pkts_read": 13788878,
+    "stats_decoder_pkts": 13788878,
+    "drop_counters": {
+      "tcp.ssn_memcap_drop": 0,
+      "tcp.segment_memcap_drop": 0,
+      "flow.memcap": 0,
+      "flow.emerg_mode_entered": 0,
+      "detect.alert_queue_overflow": 0,
+      "http.memcap": 0,
+      "ftp.memcap": 0,
+      "defrag.max_trackers_reached": 0
+    },
+    "info_counters": {
+      "tcp.reassembly_gap": 2069,
+      "tcp.invalid_checksum": 0,
+      "detect.alerts_suppressed": 52149,
+      "memcap.pressure_max": 4,
+      "decoder.invalid": 0
+    },
+    "runtime_s": 171.7813367843628,
+    "all_packets_read": true,
+    "capacity_limits_hit": {},
+    "target_flow_coverage": 1.0
+  },
+  "friday": {
+    "md5_ok": true,
+    "packets": 9997874,
+    "first_epoch": 1499428779.599128,
+    "last_epoch": 1499457761.169108,
+    "encapsulation": "ether",
+    "snaplen": "file hdr: (not set)",
+    "gt_minus_pcap_start_s": 10.716066,
+    "suricata_pkts_read": 9997874,
+    "stats_decoder_pkts": 9997874,
+    "drop_counters": {
+      "tcp.ssn_memcap_drop": 0,
+      "tcp.segment_memcap_drop": 0,
+      "flow.memcap": 0,
+      "flow.emerg_mode_entered": 0,
+      "detect.alert_queue_overflow": 0,
+      "http.memcap": 0,
+      "ftp.memcap": 0,
+      "defrag.max_trackers_reached": 0
+    },
+    "info_counters": {
+      "tcp.reassembly_gap": 2008,
+      "tcp.invalid_checksum": 0,
+      "detect.alerts_suppressed": 144105,
+      "memcap.pressure_max": 5,
+      "decoder.invalid": 0
+    },
+    "runtime_s": 123.01290225982666,
+    "all_packets_read": true,
+    "capacity_limits_hit": {},
+    "target_flow_coverage": 0.9999874266027938
+  },
+  "config": {
+    "suricata_version": "This is Suricata version 8.0.8 RELEASE",
+    "et_open_enabled_rules": 53376,
+    "vars.address-groups.HOME_NET": "[192.168.10.0/24]",
+    "vars.address-groups.EXTERNAL_NET": "!$HOME_NET",
+    "flow.memcap": "4gb",
+    "stream.memcap": "4gb",
+    "stream.reassembly.memcap": "8gb",
+    "checksum_checks": "disabled (-k none)"
+  }
+}

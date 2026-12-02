@@ -1,0 +1,3 @@
+label,gt_flows,seen_by_suricata,coverage
+DoS Hulk,1803160,1803160,1.0
+BENIGN,1607,1606,0.9993777224642191

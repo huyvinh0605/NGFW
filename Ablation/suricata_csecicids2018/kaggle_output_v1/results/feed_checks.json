@@ -1,0 +1,423 @@
+{
+  "run_utc": "2026-11-24T05:34:43Z",
+  "gt": {
+    "header": [
+      "id",
+      "Flow ID",
+      "Src IP",
+      "Src Port",
+      "Dst IP",
+      "Dst Port",
+      "Protocol",
+      "Timestamp",
+      "Flow Duration",
+      "Total Fwd Packet",
+      "Total Bwd packets",
+      "Total Length of Fwd Packet",
+      "Total Length of Bwd Packet",
+      "Fwd Packet Length Max",
+      "Fwd Packet Length Min",
+      "Fwd Packet Length Mean",
+      "Fwd Packet Length Std",
+      "Bwd Packet Length Max",
+      "Bwd Packet Length Min",
+      "Bwd Packet Length Mean",
+      "Bwd Packet Length Std",
+      "Flow Bytes/s",
+      "Flow Packets/s",
+      "Flow IAT Mean",
+      "Flow IAT Std",
+      "Flow IAT Max",
+      "Flow IAT Min",
+      "Fwd IAT Total",
+      "Fwd IAT Mean",
+      "Fwd IAT Std",
+      "Fwd IAT Max",
+      "Fwd IAT Min",
+      "Bwd IAT Total",
+      "Bwd IAT Mean",
+      "Bwd IAT Std",
+      "Bwd IAT Max",
+      "Bwd IAT Min",
+      "Fwd PSH Flags",
+      "Bwd PSH Flags",
+      "Fwd URG Flags",
+      "Bwd URG Flags",
+      "Fwd RST Flags",
+      "Bwd RST Flags",
+      "Fwd Header Length",
+      "Bwd Header Length",
+      "Fwd Packets/s",
+      "Bwd Packets/s",
+      "Packet Length Min",
+      "Packet Length Max",
+      "Packet Length Mean",
+      "Packet Length Std",
+      "Packet Length Variance",
+      "FIN Flag Count",
+      "SYN Flag Count",
+      "RST Flag Count",
+      "PSH Flag Count",
+      "ACK Flag Count",
+      "URG Flag Count",
+      "CWR Flag Count",
+      "ECE Flag Count",
+      "Down/Up Ratio",
+      "Average Packet Size",
+      "Fwd Segment Size Avg",
+      "Bwd Segment Size Avg",
+      "Fwd Bytes/Bulk Avg",
+      "Fwd Packet/Bulk Avg",
+      "Fwd Bulk Rate Avg",
+      "Bwd Bytes/Bulk Avg",
+      "Bwd Packet/Bulk Avg",
+      "Bwd Bulk Rate Avg",
+      "Subflow Fwd Packets",
+      "Subflow Fwd Bytes",
+      "Subflow Bwd Packets",
+      "Subflow Bwd Bytes",
+      "FWD Init Win Bytes",
+      "Bwd Init Win Bytes",
+      "Fwd Act Data Pkts",
+      "Fwd Seg Size Min",
+      "Active Mean",
+      "Active Std",
+      "Active Max",
+      "Active Min",
+      "Idle Mean",
+      "Idle Std",
+      "Idle Max",
+      "Idle Min",
+      "ICMP Code",
+      "ICMP Type",
+      "Total TCP Flow Time",
+      "Label",
+      "Attempted Category"
+    ],
+    "colmap": {
+      "id": "id",
+      "Src IP": "Src IP",
+      "Src Port": "Src Port",
+      "Dst IP": "Dst IP",
+      "Dst Port": "Dst Port",
+      "Protocol": "Protocol",
+      "Timestamp": "Timestamp",
+      "Flow Duration": "Flow Duration",
+      "Label": "Label",
+      "Total Fwd Packets": "Total Fwd Packet",
+      "Total Bwd Packets": "Total Bwd packets"
+    },
+    "rows_total": 7390266,
+    "rows_victim": 1910373,
+    "label_counts_all": {
+      "BENIGN": 5481500,
+      "DoS Hulk": 1803160,
+      "FTP-BruteForce - Attempted": 105520,
+      "DoS Hulk - Attempted": 86
+    },
+    "label_counts_victim": {
+      "DoS Hulk": 1803160,
+      "FTP-BruteForce - Attempted": 105520,
+      "BENIGN": 1607,
+      "DoS Hulk - Attempted": 86
+    },
+    "benign_raw_labels": {
+      "BENIGN": 5481500
+    },
+    "timestamp_format": "ISO8601",
+    "hour_counts_all": {
+      "12": 243399,
+      "13": 664720,
+      "14": 715988,
+      "15": 702847,
+      "16": 481370,
+      "17": 2416490,
+      "18": 619149,
+      "19": 653866,
+      "20": 647237,
+      "21": 243592,
+      "22": 1608
+    },
+    "timestamps_unparsed_all_rows": 0,
+    "load_s": 96.6,
+    "path": "/kaggle/input/datasets/ernie55ernie/improved-cicids2017-and-csecicids2018/CSECICIDS2018_improved/Friday-16-02-2018.csv",
+    "target_label": "DoS Hulk",
+    "target_flows_total": 1803160,
+    "target_flows_victim": 1803160,
+    "target_share_involving_victim": 1.0,
+    "excluded_labels_victim": {
+      "FTP-BruteForce - Attempted": 105520,
+      "DoS Hulk - Attempted": 86
+    },
+    "dedup": {
+      "rows_in": 1910373,
+      "rows_out": 1910373,
+      "dropped": 0,
+      "internal_internal_rows": 34,
+      "exact_duplicates": 0,
+      "near_duplicates": 0,
+      "groups_with_label_conflict": 0,
+      "dropped_by_label": {},
+      "same_key_start_lt_tol_any_endpoints": 348,
+      "tolerance_s": 1.0,
+      "dur_tolerance": [
+        1.0,
+        0.1
+      ],
+      "pkt_tolerance": [
+        2,
+        0.1
+      ]
+    },
+    "duration_s_max": 119.18986,
+    "duration_s_median": 0.135154,
+    "attacker": "18.219.193.20",
+    "attacker_share": 1.0,
+    "attacker_top": {
+      "18.219.193.20": 1803160
+    },
+    "attacker_in_home_net": false,
+    "excluded_label_endpoints": {
+      "FTP-BruteForce - Attempted": {
+        "13.59.126.31": 105520
+      },
+      "DoS Hulk - Attempted": {
+        "18.219.193.20": 86
+      }
+    }
+  },
+  "pcap_fetch": {
+    "url": "https://cse-cic-ids2018.s3.ca-central-1.amazonaws.com/Original%20Network%20Traffic%20and%20Log%20data/Friday-16-02-2018/pcap.zip",
+    "zip_size": 38535667707,
+    "zip_last_modified": "Wed, 10 Oct 2018 12:46:01 GMT",
+    "zip_etag": "\"7ef6f23385e8cafe3427e5c612e41eeb-2297\"",
+    "n_members": 445,
+    "victim_members": [
+      "pcap/UCAP172.31.69.25-part1.pcap",
+      "pcap/UCAP172.31.69.25-part2.pcap"
+    ],
+    "members": [
+      {
+        "member": "pcap/UCAP172.31.69.25-part1.pcap",
+        "path": "/tmp/pcap18/UCAP172.31.69.25-part1.pcap",
+        "file_size": 4312494308,
+        "compress_size": 640028043,
+        "compress_type": 8,
+        "crc32_zip": "b4714aca",
+        "crc32_computed": "b4714aca",
+        "crc_ok": true,
+        "sha256": "d96c91d69a15122c1766b614f540b442f62a57cc7ce29e0c34294e7d2b05dc35",
+        "magic": "0a0d0d0a",
+        "format": "pcapng",
+        "date_time": "2018-03-15 11:43:22",
+        "seconds": 46.0
+      },
+      {
+        "member": "pcap/UCAP172.31.69.25-part2.pcap",
+        "path": "/tmp/pcap18/UCAP172.31.69.25-part2.pcap",
+        "file_size": 815212,
+        "compress_size": 268558,
+        "compress_type": 8,
+        "crc32_zip": "7638cbd5",
+        "crc32_computed": "7638cbd5",
+        "crc_ok": true,
+        "sha256": "30719ee5200bd389ea41775793041016ab915ce939fa5380fdde1701663fd097",
+        "magic": "0a0d0d0a",
+        "format": "pcapng",
+        "date_time": "2018-03-15 11:43:22",
+        "seconds": 0.0
+      }
+    ],
+    "http_requests": 24,
+    "http_retries": 0,
+    "bytes_fetched": 640866265
+  },
+  "pcap": {
+    "parts": {
+      "UCAP172.31.69.25-part1.pcap": {
+        "file_type": "pcapng",
+        "encapsulation": "ether",
+        "packets": 18890171,
+        "file_size": 4312494308,
+        "duration_s": 19886.946097,
+        "first_epoch": 1518784015.181877,
+        "last_epoch": 1518803902.127974,
+        "snaplen": "file hdr: (not set)",
+        "n_interfaces": 1,
+        "interface_encaps": [
+          "ether"
+        ]
+      },
+      "UCAP172.31.69.25-part2.pcap": {
+        "file_type": "pcapng",
+        "encapsulation": "ether",
+        "packets": 5077,
+        "file_size": 815212,
+        "duration_s": 11920.907332,
+        "first_epoch": 1518804453.186813,
+        "last_epoch": 1518816374.094145,
+        "snaplen": "file hdr: (not set)",
+        "n_interfaces": 1,
+        "interface_encaps": [
+          "ether"
+        ]
+      }
+    },
+    "file_type": "pcapng",
+    "encapsulation": "ether",
+    "packets": 18895248,
+    "file_size": 4313309520,
+    "duration_s": 32358.912268,
+    "first_epoch": 1518784015.181877,
+    "last_epoch": 1518816374.094145,
+    "snaplen": "file hdr: (not set)",
+    "n_interfaces": 1,
+    "interface_encaps": [
+      "ether"
+    ],
+    "sum_parts_packets": 18895248,
+    "merge_count_ok": true,
+    "encap_supported": true,
+    "capture_ranges_utc": [
+      [
+        "2018-02-16 12:26:55.181876898+00:00",
+        "2018-02-16 17:58:22.127974032+00:00"
+      ],
+      [
+        "2018-02-16 18:07:33.186813116+00:00",
+        "2018-02-16 21:26:14.094145060+00:00"
+      ]
+    ]
+  },
+  "rules": {
+    "et_open_enabled_default": 53603,
+    "et_open_enabled_scan_ablation": 53684,
+    "scan_extra_noalert": 0,
+    "default_disabled": 15977,
+    "default_disabled_et_scan": 46,
+    "scan_enabled_extra_sids": 81,
+    "et_scan_still_disabled": 0,
+    "extra_actions": {
+      "alert": 81
+    },
+    "extra_bits_tested_by_default_rules": []
+  },
+  "config": {
+    "suricata_version": "This is Suricata version 8.0.8 RELEASE",
+    "et_open_enabled_rules_default": 53603,
+    "rules_loaded": 53690,
+    "rules_expected": 53690,
+    "rules_failed": 0,
+    "rules_skipped": 0,
+    "local_rules": 6,
+    "vars.address-groups.HOME_NET": "[172.31.0.0/16]",
+    "vars.address-groups.EXTERNAL_NET": "!$HOME_NET",
+    "vars.address-groups.HTTP_SERVERS": "$HOME_NET",
+    "pcap-file.checksum-checks": "no",
+    "flow.memcap": "4gb",
+    "stream.memcap": "4gb",
+    "stream.checksum-validation": "no",
+    "stream.reassembly.memcap": "8gb",
+    "detect.thresholds.memcap": "256mb",
+    "cmdline_checksum_flag": "-k none (also passed; it only covers stream.checksum-validation)"
+  },
+  "clock": {
+    "pcap_first_utc": "2018-02-16 12:26:55.181876898+00:00",
+    "pcap_last_utc": "2018-02-16 21:26:14.094145060+00:00",
+    "gt_victim_first_raw": "2018-02-16 12:26:55.181876992+00:00",
+    "gt_victim_last_raw": "2018-02-16 21:26:14.094145032+00:00",
+    "gt_target_first_raw": "2018-02-16 17:45:27.826665984+00:00",
+    "gt_target_last_raw": "2018-02-16 17:58:22.127973880+00:00",
+    "gt_minus_pcap_start_h_raw": 0.0,
+    "twelve_hour": {
+      "gt_max_hour": 22,
+      "gt_has_hour_ge_13": true,
+      "pcap_spans_afternoon_utc": true,
+      "pcap_spans_afternoon_any_tz": false,
+      "suspect": false
+    },
+    "best_shift_h": 0.0,
+    "best_coverage": 1.0,
+    "runner_up_shift_h": -1.0,
+    "runner_up_coverage": 0.0,
+    "margin": 1.0,
+    "min_margin": 0.5,
+    "unambiguous": true,
+    "shift_applied_h": 0.0,
+    "median_residual_s_at_shift": 0.0,
+    "gt_target_first_utc": "2018-02-16 17:45:27.826665984+00:00",
+    "gt_target_last_utc": "2018-02-16 17:58:22.127973880+00:00",
+    "target_inside_pcap_range": true,
+    "benign_shift_search": {
+      "best_shift_h": 0.0,
+      "best_coverage": 0.9993777224642191,
+      "runner_up_shift_h": -1.0,
+      "runner_up_coverage": 0.0043559427504667085,
+      "margin": 0.9950217797137524,
+      "min_margin": 0.5,
+      "unambiguous": true
+    },
+    "benign_shift_matches": true,
+    "gt_outside_capture_by_label": {},
+    "gt_share_outside_capture": {
+      "DoS Hulk": 0.0,
+      "BENIGN": 0.0
+    },
+    "coverage_all_flows": {
+      "DoS Hulk": 1.0,
+      "BENIGN": 0.9993777224642191
+    },
+    "gt_rows_evaluated": 1910373,
+    "gt_rows_before_capture_filter": 1910373,
+    "coverage_at_shift": 1.0,
+    "benign_coverage_at_shift": 0.9993777224642191
+  },
+  "run": {
+    "suricata_pkts_read": 18895248,
+    "stats_decoder_pkts": 18895248,
+    "drop_counters": {
+      "tcp.ssn_memcap_drop": 0,
+      "tcp.segment_memcap_drop": 0,
+      "flow.memcap": 0,
+      "flow.emerg_mode_entered": 0,
+      "detect.alert_queue_overflow": 0,
+      "http.memcap": 0,
+      "ftp.memcap": 0,
+      "defrag.max_trackers_reached": 0
+    },
+    "info_counters": {
+      "tcp.reassembly_gap": 0,
+      "tcp.invalid_checksum": 0,
+      "detect.alerts_suppressed": 48032,
+      "memcap.pressure_max": 3,
+      "decoder.invalid": 0,
+      "decoder.max_pkt_size": 8754,
+      "decoder.avg_pkt_size": 194
+    },
+    "runtime_s": 284.2387421131134,
+    "decoder_max_pkt_size": 8754,
+    "decoder_avg_pkt_size": 194,
+    "checksum_auto_mode_log_lines": [],
+    "all_packets_read": true,
+    "capacity_limits_hit": {},
+    "eve_json_mb": 2977.717869
+  },
+  "eval": {
+    "alerts_sid_2200074": 0,
+    "alerts_invalid_checksum": 0,
+    "alerts_scan_extra_sids": 105,
+    "alerts_not_involving_victim": 0,
+    "target_flow_coverage": 1.0,
+    "benign_flow_coverage": 0.9993777224642191
+  },
+  "timings_s": {
+    "gt_load": 97.2,
+    "install": 71.5,
+    "pcap_fetch": 46.9,
+    "merge_capinfos": 47.7,
+    "rules": 16.6,
+    "suricata_run": 284.2,
+    "eve_load_shift_coverage": 249.1,
+    "metrics": 199.4
+  }
+}

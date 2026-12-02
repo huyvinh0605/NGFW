@@ -1,0 +1,20 @@
+{
+  "id": "huudatnguyen/cnn-vs-suricata-cicids2017-cse-cic-ids2018",
+  "title": "CNN vs Suricata CICIDS2017 CSE-CIC-IDS2018",
+  "code_file": "notebook.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "ernie55ernie/improved-cicids2017-and-csecicids2018"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "huudatnguyen/suricata-cicids2017-dos-hulk-portscan",
+    "huudatnguyen/suricata-cse-cic-ids2018-dos-hulk"
+  ],
+  "model_sources": []
+}

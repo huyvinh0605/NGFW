@@ -1,0 +1,5 @@
+label,gt_flows,seen_by_suricata,coverage,day
+DoS Hulk,158468,158468,1.0,wednesday
+BENIGN,319120,318786,0.998953371772374,wednesday
+Portscan,159066,159064,0.9999874266027938,friday
+BENIGN,288544,288116,0.9985166906953532,friday

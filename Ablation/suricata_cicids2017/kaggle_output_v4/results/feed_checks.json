@@ -1,0 +1,113 @@
+{
+  "wednesday": {
+    "md5_ok": true,
+    "packets": 13788878,
+    "first_epoch": 1499254962.084372,
+    "last_epoch": 1499285419.780725,
+    "encapsulation": "ether",
+    "snaplen": "file hdr: (not set)",
+    "gt_minus_pcap_start_s": -1.0000000000287557e-06,
+    "suricata_pkts_read": 13788878,
+    "stats_decoder_pkts": 13788878,
+    "drop_counters": {
+      "tcp.ssn_memcap_drop": 0,
+      "tcp.segment_memcap_drop": 0,
+      "flow.memcap": 0,
+      "flow.emerg_mode_entered": 0,
+      "detect.alert_queue_overflow": 0,
+      "http.memcap": 0,
+      "ftp.memcap": 0,
+      "defrag.max_trackers_reached": 0
+    },
+    "info_counters": {
+      "tcp.reassembly_gap": 2069,
+      "tcp.invalid_checksum": 0,
+      "detect.alerts_suppressed": 53485,
+      "memcap.pressure_max": 4,
+      "decoder.invalid": 0,
+      "decoder.max_pkt_size": 24874,
+      "decoder.avg_pkt_size": 939
+    },
+    "runtime_s": 147.63332796096802,
+    "decoder_max_pkt_size": 24874,
+    "decoder_avg_pkt_size": 939,
+    "checksum_auto_mode_log_lines": [],
+    "all_packets_read": true,
+    "capacity_limits_hit": {},
+    "alerts_sid_2200074": 0,
+    "alerts_invalid_checksum": 0,
+    "alerts_scan_extra_sids": 16,
+    "target_flow_coverage": 1.0
+  },
+  "friday": {
+    "md5_ok": true,
+    "packets": 9997874,
+    "first_epoch": 1499428779.599128,
+    "last_epoch": 1499457761.169108,
+    "encapsulation": "ether",
+    "snaplen": "file hdr: (not set)",
+    "gt_minus_pcap_start_s": 10.716066,
+    "suricata_pkts_read": 9997874,
+    "stats_decoder_pkts": 9997874,
+    "drop_counters": {
+      "tcp.ssn_memcap_drop": 0,
+      "tcp.segment_memcap_drop": 0,
+      "flow.memcap": 0,
+      "flow.emerg_mode_entered": 0,
+      "detect.alert_queue_overflow": 0,
+      "http.memcap": 0,
+      "ftp.memcap": 0,
+      "defrag.max_trackers_reached": 0
+    },
+    "info_counters": {
+      "tcp.reassembly_gap": 2008,
+      "tcp.invalid_checksum": 0,
+      "detect.alerts_suppressed": 224088,
+      "memcap.pressure_max": 4,
+      "decoder.invalid": 0,
+      "decoder.max_pkt_size": 24874,
+      "decoder.avg_pkt_size": 850
+    },
+    "runtime_s": 123.54028296470642,
+    "decoder_max_pkt_size": 24874,
+    "decoder_avg_pkt_size": 850,
+    "checksum_auto_mode_log_lines": [],
+    "all_packets_read": true,
+    "capacity_limits_hit": {},
+    "alerts_sid_2200074": 0,
+    "alerts_invalid_checksum": 0,
+    "alerts_scan_extra_sids": 268,
+    "target_flow_coverage": 0.9999874266027938
+  },
+  "rules": {
+    "et_open_enabled_default": 53603,
+    "et_open_enabled_scan_ablation": 53684,
+    "scan_extra_noalert": 0,
+    "default_disabled": 15977,
+    "default_disabled_et_scan": 46,
+    "scan_enabled_extra_sids": 81,
+    "et_scan_still_disabled": 0,
+    "extra_actions": {
+      "alert": 81
+    },
+    "extra_bits_tested_by_default_rules": []
+  },
+  "config": {
+    "suricata_version": "This is Suricata version 8.0.8 RELEASE",
+    "et_open_enabled_rules_default": 53603,
+    "rules_loaded": 53690,
+    "rules_expected": 53690,
+    "rules_failed": 0,
+    "rules_skipped": 0,
+    "local_rules": 6,
+    "vars.address-groups.HOME_NET": "[192.168.10.0/24]",
+    "vars.address-groups.EXTERNAL_NET": "!$HOME_NET",
+    "pcap-file.checksum-checks": "no",
+    "flow.memcap": "4gb",
+    "stream.memcap": "4gb",
+    "stream.checksum-validation": "no",
+    "stream.reassembly.memcap": "8gb",
+    "detect.thresholds.memcap": "256mb",
+    "cmdline_checksum_flag": "-k none (also passed; it only covers stream.checksum-validation)"
+  }
+}

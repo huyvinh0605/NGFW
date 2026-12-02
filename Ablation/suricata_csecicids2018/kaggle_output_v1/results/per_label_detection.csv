@@ -1,0 +1,21 @@
+ruleset,label,gt_flows,flows_alerted,share_alerted,day
+etopen_all,DoS Hulk,1803160,0,0.0,friday-16-02-2018
+etopen_all,FTP-BruteForce - Attempted,105520,0,0.0,friday-16-02-2018
+etopen_all,BENIGN,1607,35,0.021779713752333542,friday-16-02-2018
+etopen_all,DoS Hulk - Attempted,86,0,0.0,friday-16-02-2018
+etopen_no_engine,DoS Hulk,1803160,0,0.0,friday-16-02-2018
+etopen_no_engine,FTP-BruteForce - Attempted,105520,0,0.0,friday-16-02-2018
+etopen_no_engine,BENIGN,1607,33,0.020535158680771624,friday-16-02-2018
+etopen_no_engine,DoS Hulk - Attempted,86,0,0.0,friday-16-02-2018
+local_only,DoS Hulk,1803160,1802701,0.9997454468821403,friday-16-02-2018
+local_only,FTP-BruteForce - Attempted,105520,75370,0.7142721758908264,friday-16-02-2018
+local_only,BENIGN,1607,92,0.05724953329184816,friday-16-02-2018
+local_only,DoS Hulk - Attempted,86,86,1.0,friday-16-02-2018
+etopen+local,DoS Hulk,1803160,1802701,0.9997454468821403,friday-16-02-2018
+etopen+local,FTP-BruteForce - Attempted,105520,75370,0.7142721758908264,friday-16-02-2018
+etopen+local,BENIGN,1607,125,0.0777846919726198,friday-16-02-2018
+etopen+local,DoS Hulk - Attempted,86,86,1.0,friday-16-02-2018
+etopen_scan_enabled,DoS Hulk,1803160,0,0.0,friday-16-02-2018
+etopen_scan_enabled,FTP-BruteForce - Attempted,105520,0,0.0,friday-16-02-2018
+etopen_scan_enabled,BENIGN,1607,138,0.08587429993777225,friday-16-02-2018
+etopen_scan_enabled,DoS Hulk - Attempted,86,0,0.0,friday-16-02-2018
