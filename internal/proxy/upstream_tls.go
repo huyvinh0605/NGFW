@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/kltngfw/ngfw/internal/inspection/gatemetrics"
 	"net"
 	"net/netip"
 	"reflect"
@@ -88,7 +89,9 @@ func dialTrackedUpstream(ctx context.Context, target netip.AddrPort, hostname st
 		callCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
 	}
 	defer cancel()
+	dialStarted := gatemetrics.Start()
 	raw, err := dial(callCtx, "tcp", target.String())
+	gatemetrics.Finish(gatemetrics.DialUpstream, dialStarted)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUpstreamConnect, err)
 	}
@@ -122,7 +125,10 @@ func dialTrackedUpstream(ctx context.Context, target netip.AddrPort, hostname st
 			return &tls.Certificate{}, nil
 		},
 	})
-	if err := secure.HandshakeContext(callCtx); err != nil {
+	handshakeStarted := gatemetrics.Start()
+	handshakeErr := secure.HandshakeContext(callCtx)
+	gatemetrics.Finish(gatemetrics.TLSUpstream, handshakeStarted)
+	if err := handshakeErr; err != nil {
 		_ = secure.Close()
 		return nil, classifyUpstreamTLSFailure(err, auth.requested.Load())
 	}

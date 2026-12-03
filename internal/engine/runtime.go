@@ -16,47 +16,57 @@ import (
 )
 
 type Runtime struct {
+	lastResyncFailure string
 	Store             *session.RuntimeStore
 	Source            conntrack.Source
 	Events            *RuntimeEventRing
-	sessionUpdates    *sessionUpdateStore
-	mu                sync.RWMutex
-	program           connectivity.Program
-	generation        uint64
-	started           bool
-	degraded          bool
-	eventSourceFailed bool
-	lastError         string
-	blocks            map[string]domain.TemporaryBlock
-	revoked           map[string]domain.RuntimeSession
-	maxRevoked        int
-	queue             chan conntrack.Event
-	refreshSlots      chan struct{}
-	dumpMu            sync.Mutex
-	applyMu           sync.Mutex
-	guardMu           sync.Mutex
-	resyncing         bool
-	runCtx            context.Context
-	queueDrops        atomic.Uint64
-	lossVersion       atomic.Uint64
-	trackingDrops     atomic.Uint64
-	created           atomic.Uint64
-	updated           atomic.Uint64
-	closed            atomic.Uint64
-	resyncs           atomic.Uint64
-	dumpIncomplete    atomic.Uint64
-	lastDumpBytes     atomic.Uint64
-	lastDumpMillis    atomic.Uint64
-	getChecks         atomic.Uint64
-	getUnavailable    atomic.Uint64
-	expiryBacklog     atomic.Uint64
-	expiryOldest      atomic.Uint64
-	cancel            context.CancelFunc
-	guards            GuardEnforcer
-	resyncInterval    time.Duration
-	inspection        *InspectionRuntime
-	hostAddressSource func() ([]netip.Addr, error)
-	hostAddresses     map[netip.Addr]struct{}
+
+	mu                                              sync.RWMutex
+	program                                         connectivity.Program
+	generation                                      uint64
+	started, degraded, eventSourceFailed, resyncing bool
+	lastError                                       string
+	runCtx                                          context.Context
+	cancel                                          context.CancelFunc
+	workers                                         sync.WaitGroup
+	hostAddressSource                               func() ([]netip.Addr, error)
+	hostAddresses                                   map[netip.Addr]struct{}
+	hostAddressGeneration                           uint64
+
+	applyMu    sync.Mutex
+	guardMu    sync.Mutex
+	guards     GuardEnforcer
+	blocks     map[string]domain.TemporaryBlock
+	revoked    map[string]domain.RuntimeSession
+	maxRevoked int
+	inspection *InspectionRuntime
+
+	ingestMu                                             sync.Mutex
+	accepted                                             uint64
+	queue                                                chan conntrack.Event
+	queueDrops, queueHighWater, netlinkLoss, lossVersion atomic.Uint64
+
+	dumpMu                                                 sync.Mutex
+	resyncCommands                                         chan resyncCommand
+	activeResync                                           *resyncPass
+	resyncWake                                             chan struct{}
+	resyncInterval                                         time.Duration
+	lastResyncStarted, lastCompleteResync                  time.Time
+	lastResyncRecords                                      int
+	lastResyncReason                                       string
+	resyncs, dumpIncomplete, lastDumpBytes, lastDumpMillis atomic.Uint64
+
+	missingMu                                              sync.Mutex
+	missing                                                []session.ObservationToken
+	missingProbes                                          map[domain.ConntrackIdentity]time.Time
+	missingLoss, missingGeneration, missingTopology        uint64
+	getChecks, getUnavailable, expiryBacklog, expiryOldest atomic.Uint64
+
+	refreshSlots                            chan struct{}
+	counters                                *counterQueue
+	sessionUpdates                          *sessionUpdateStore
+	kernelMetrics                           domain.M2ConntrackStats
+	trackingDrops, created, updated, closed atomic.Uint64
 }
 
 const defaultRuntimeResyncInterval = 30 * time.Second
@@ -83,7 +93,7 @@ func NewRuntime(source conntrack.Source, program connectivity.Program, generatio
 	if queueSize <= 0 {
 		queueSize = session.DefaultRuntimeLimits().MaxEventQueue
 	}
-	return &Runtime{Store: store, Source: source, Events: NewRuntimeEventRing(queueSize), sessionUpdates: newSessionUpdateStore(), program: program, generation: generation, blocks: map[string]domain.TemporaryBlock{}, revoked: map[string]domain.RuntimeSession{}, maxRevoked: 10000, queue: make(chan conntrack.Event, queueSize), refreshSlots: make(chan struct{}, 4), resyncInterval: defaultRuntimeResyncInterval}
+	return &Runtime{Store: store, Source: source, Events: NewRuntimeEventRing(queueSize), sessionUpdates: newSessionUpdateStore(), program: program, generation: generation, blocks: map[string]domain.TemporaryBlock{}, revoked: map[string]domain.RuntimeSession{}, maxRevoked: 10000, queue: make(chan conntrack.Event, queueSize), refreshSlots: make(chan struct{}, 2), counters: newCounterQueue(), resyncCommands: make(chan resyncCommand), resyncWake: make(chan struct{}, 1), resyncInterval: defaultRuntimeResyncInterval}
 }
 
 // RefreshSessionCounters reads one exact kernel flow for an API query. Kernel
@@ -100,6 +110,10 @@ func (r *Runtime) RefreshSessionCounters(ctx context.Context, candidate domain.R
 	default:
 		return
 	}
+	r.refreshCounters(ctx, candidate)
+}
+
+func (r *Runtime) refreshCounters(ctx context.Context, candidate domain.RuntimeSession) {
 	identity := candidate.Identity
 	record, err := r.Source.Get(ctx, conntrack.Identity{
 		BootID: identity.BootID, NetworkNS: identity.NetworkNS,
@@ -118,27 +132,14 @@ func (r *Runtime) RefreshSessionCounters(ctx context.Context, candidate domain.R
 	r.applyMu.Lock()
 	defer r.applyMu.Unlock()
 	current, ok := r.Store.Get(candidate.SessionID)
-	if !ok || current.Identity != identity ||
+	if !ok || current.Identity != identity || current.Revision != candidate.Revision || current.ObservationVersion != candidate.ObservationVersion || !current.LastObservedAt.Equal(candidate.LastObservedAt) ||
 		!record.ObservedAt.IsZero() && current.LastObservedAt.After(record.ObservedAt) {
 		return
 	}
+	if r.activeResync != nil {
+		r.activeResync.touch(record.Identity)
+	}
 	r.applyRecord(record, time.Now().UTC(), conntrack.EventUpdate, false)
-}
-
-// RefreshPageCounters bounds both the number of targeted Get calls and their
-// total wait. Other page items retain their explicit quality metadata.
-func (r *Runtime) RefreshPageCounters(ctx context.Context, items []domain.RuntimeSession) {
-	if r == nil || r.Source == nil || len(items) == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, queryCounterRefreshTimeout)
-	defer cancel()
-	for i, item := range items {
-		if i >= maxQueryCounterRefresh || ctx.Err() != nil {
-			return
-		}
-		r.RefreshSessionCounters(ctx, item)
-	}
 }
 
 type runtimeSink struct{ r *Runtime }
@@ -149,34 +150,39 @@ func (s runtimeSink) TryEnqueue(ev conntrack.Event) bool {
 			return true
 		}
 	}
+	s.r.ingestMu.Lock()
+	defer s.r.ingestMu.Unlock()
 	select {
 	case s.r.queue <- ev:
+		s.r.accepted++
+		s.r.queueHighWater.Store(max(s.r.queueHighWater.Load(), uint64(len(s.r.queue))))
 		return true
 	default:
 		s.r.queueDrops.Add(1)
+		s.r.trackingDrops.Add(1)
 		s.r.lossVersion.Add(1)
+		s.r.setDegraded(errors.New("conntrack event queue full"))
+		s.r.wakeResync()
 		return false
 	}
 }
 func (s runtimeSink) ReportLoss(loss conntrack.Loss) {
+	if loss.QueueRejected {
+		return // TryEnqueue already counted this gap at the rejection site.
+	}
+	s.r.ingestMu.Lock()
 	s.r.lossVersion.Add(1)
+	s.r.ingestMu.Unlock()
 	s.r.mu.Lock()
 	s.r.degraded = true
 	s.r.lastError = loss.Reason
 	if loss.Fatal {
 		s.r.eventSourceFailed = true
 	}
-	shouldResync := s.r.started && !s.r.resyncing && s.r.Source != nil
-	if shouldResync {
-		s.r.resyncing = true
-	}
-	runCtx := s.r.runCtx
-	source := s.r.Source
 	s.r.mu.Unlock()
 	s.r.trackingDrops.Add(loss.Count)
-	if shouldResync {
-		go s.r.resync(source, runCtx)
-	}
+	s.r.netlinkLoss.Add(loss.Count)
+	s.r.wakeResync()
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
@@ -189,6 +195,8 @@ func (r *Runtime) Start(ctx context.Context) error {
 		return nil
 	}
 	r.started = true
+	r.workers.Add(1)
+	defer r.workers.Done()
 	r.eventSourceFailed = false
 	r.resyncing = true // initial snapshot is itself a resync cutover
 	runCtx, cancel := context.WithCancel(ctx)
@@ -206,138 +214,16 @@ func (r *Runtime) Start(ctx context.Context) error {
 		cancel()
 		return err
 	}
-	go r.sessionUpdateLoop(runCtx)
-	limits := r.dumpLimits()
-	dumpStarted := time.Now().UTC()
-	seen := make([]domain.ConntrackIdentity, 0)
-	r.resyncs.Add(1)
-	lossBefore := r.lossVersion.Load()
-	// Serialize snapshot merge with queued event application. The bounded
-	// source queue can report loss while this lock is held, but a complete dump
-	// remains the cutover view and the queue is replayed immediately afterward.
-	r.applyMu.Lock()
-	r.dumpMu.Lock()
-	dumpResult, dumpErr := r.Source.Dump(runCtx, limits, func(record conntrack.Record) error {
-		seen = append(seen, record.Identity)
-		r.applyRecord(record, time.Now().UTC(), conntrack.EventNew, true)
-		return nil
-	})
-	r.dumpMu.Unlock()
-	r.applyMu.Unlock()
-	r.recordDump(dumpResult, dumpStarted)
-	if dumpErr == nil && !dumpResult.Complete {
-		dumpErr = conntrack.ErrDumpIncomplete
+	r.startWorker(func() { r.consume(runCtx) })
+	r.startWorker(func() { r.sessionUpdateLoop(runCtx) })
+	r.startCounterWorkers(runCtx)
+	if metrics, ok := r.Source.(conntrack.KernelMetricsSource); ok {
+		r.startWorker(func() { r.sampleKernelMetrics(runCtx, metrics) })
 	}
-	if dumpErr == nil && lossBefore != r.lossVersion.Load() {
-		dumpErr = conntrack.ErrDumpIncomplete
-		r.dumpIncomplete.Add(1)
-	}
-	if dumpErr != nil {
-		r.setDegraded(dumpErr)
-		// Keep the event subscription alive. A bounded/incomplete initial
-		// dump degrades the session view but must not turn tracking into a
-		// forwarding dependency; later events can still populate new flows and
-		// a loss report will schedule another bounded resync.
-		go r.consume(runCtx)
-		go r.periodicResync(runCtx)
-		go r.verifyExpiryLoop(runCtx)
-		r.mu.Lock()
-		r.resyncing = false
-		r.mu.Unlock()
-		return nil
-	}
-	r.reconcileMissing(seen, dumpStarted, time.Now().UTC(), "conntrack resync no longer contains flow")
-	go r.consume(runCtx)
-	go r.periodicResync(runCtx)
-	go r.verifyExpiryLoop(runCtx)
-	r.mu.Lock()
-	r.resyncing = false
-	r.mu.Unlock()
+	complete := r.resync(r.Source, runCtx)
+	r.startWorker(func() { r.periodicResync(runCtx, complete) })
+	r.startWorker(func() { r.verifyExpiryLoop(runCtx) })
 	return nil
-}
-
-// periodicResync refreshes fields which netlink UPDATE notifications are
-// allowed to omit, especially packet/byte counters. The bounded kernel dump
-// is advisory runtime telemetry and never becomes a forwarding dependency.
-func (r *Runtime) periodicResync(ctx context.Context) {
-	interval := r.resyncInterval
-	if interval <= 0 {
-		interval = defaultRuntimeResyncInterval
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			r.mu.Lock()
-			if !r.started || r.resyncing || r.Source == nil {
-				r.mu.Unlock()
-				continue
-			}
-			r.resyncing = true
-			source := r.Source
-			parent := r.runCtx
-			r.mu.Unlock()
-			go r.resync(source, parent)
-		}
-	}
-}
-
-func (r *Runtime) resync(source conntrack.Source, parent context.Context) {
-	r.refreshHostAddresses()
-	if parent == nil {
-		parent = context.Background()
-	}
-	defer func() {
-		r.mu.Lock()
-		r.resyncing = false
-		r.mu.Unlock()
-	}()
-	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
-	defer cancel()
-	dumpStarted := time.Now().UTC()
-	seen := make([]domain.ConntrackIdentity, 0)
-	r.resyncs.Add(1)
-	lossBefore := r.lossVersion.Load()
-	r.applyMu.Lock()
-	r.dumpMu.Lock()
-	result, err := source.Dump(ctx, r.dumpLimits(), func(record conntrack.Record) error {
-		seen = append(seen, record.Identity)
-		r.applyRecord(record, time.Now().UTC(), conntrack.EventUpdate, false)
-		return nil
-	})
-	r.dumpMu.Unlock()
-	r.recordDump(result, dumpStarted)
-	if err == nil && !result.Complete {
-		err = conntrack.ErrDumpIncomplete
-	}
-	if err == nil && lossBefore != r.lossVersion.Load() {
-		err = conntrack.ErrDumpIncomplete
-		r.dumpIncomplete.Add(1)
-	}
-	if err != nil {
-		r.applyMu.Unlock()
-		r.setDegraded(err)
-		return
-	}
-	r.reconcileMissing(seen, dumpStarted, time.Now().UTC(), "conntrack resync no longer contains flow")
-	r.applyMu.Unlock()
-	r.mu.Lock()
-	if !r.eventSourceFailed {
-		r.degraded = false
-		r.lastError = ""
-	}
-	r.mu.Unlock()
-}
-
-func (r *Runtime) recordDump(result conntrack.DumpResult, started time.Time) {
-	r.lastDumpBytes.Store(uint64(result.Bytes))
-	r.lastDumpMillis.Store(uint64(time.Since(started) / time.Millisecond))
-	if !result.Complete {
-		r.dumpIncomplete.Add(1)
-	}
 }
 
 // verifyExpiryLoop probes only a bounded number of due flows at a bounded
@@ -346,39 +232,127 @@ func (r *Runtime) recordDump(result conntrack.DumpResult, started time.Time) {
 func (r *Runtime) verifyExpiryLoop(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	jobs := make(chan func(), 32)
+	var workers sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for job := range jobs {
+				job()
+			}
+		}()
+	}
+	defer func() { close(jobs); workers.Wait() }()
+	var inFlight sync.WaitGroup
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			inFlight.Wait()
+			if ctx.Err() != nil {
+				return
+			}
 			r.Store.PruneClosed(now)
-			candidates, backlog, oldest := r.Store.ExpiredCandidates(now, 32)
+			expired, backlog, oldest := r.Store.ExpiredCandidates(now, 32)
 			r.expiryBacklog.Store(uint64(backlog))
 			r.expiryOldest.Store(uint64(oldest / time.Second))
-			if len(candidates) == 0 {
-				continue
+			r.missingMu.Lock()
+			limit := min(len(r.missing), max(16, 32-len(expired)))
+			missing := append([]session.ObservationToken(nil), r.missing[:limit]...)
+			for _, token := range missing {
+				r.missingProbes[token.Identity] = now
 			}
-			work := make(chan domain.RuntimeSession, len(candidates))
-			for _, candidate := range candidates {
-				work <- candidate
+			r.missing = r.missing[limit:]
+			loss, generation, topology := r.missingLoss, r.missingGeneration, r.missingTopology
+			r.missingMu.Unlock()
+			submit := func(job func()) {
+				inFlight.Add(1)
+				jobs <- func() { defer inFlight.Done(); job() }
 			}
-			close(work)
-			var workers sync.WaitGroup
-			for i := 0; i < 4; i++ {
-				workers.Add(1)
-				go func() {
-					defer workers.Done()
-					for candidate := range work {
-						if ctx.Err() != nil {
-							return
-						}
-						r.verifyExpiredCandidate(ctx, candidate)
+			for _, token := range missing {
+				submit(func() { r.verifyMissing(ctx, token, loss, generation, topology) })
+			}
+			expiryBudget := 32 - limit
+			for _, candidate := range expired {
+				if expiryBudget == 0 {
+					break
+				}
+				duplicate := false
+				for _, token := range missing {
+					if token.ID == candidate.SessionID {
+						duplicate = true
+						break
 					}
-				}()
+				}
+				if !duplicate {
+					submit(func() { r.verifyExpiredCandidate(ctx, candidate) })
+					expiryBudget--
+				}
 			}
-			workers.Wait()
 		}
 	}
+}
+
+func (r *Runtime) verifyMissing(parent context.Context, token session.ObservationToken, loss, generation, topology uint64) {
+	currentGeneration, currentTopology := r.resyncVersion()
+	if !r.Store.ObservationCurrent(token) || r.lossVersion.Load() != loss || currentGeneration != generation || currentTopology != topology {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, 1500*time.Millisecond)
+	defer cancel()
+	r.getChecks.Add(1)
+	record, err := r.Source.Get(ctx, conntrack.Identity(token.Identity))
+	if parent.Err() != nil {
+		return
+	}
+	_ = r.runResyncCommand(parent, func() {
+		currentGeneration, currentTopology := r.resyncVersion()
+		if r.lossVersion.Load() != loss || currentGeneration != generation || currentTopology != topology || !r.Store.ObservationCurrent(token) {
+			return
+		}
+		now := time.Now().UTC()
+		switch {
+		case errors.Is(err, conntrack.ErrFlowNotFound):
+			r.ingestMu.Lock()
+			if r.lossVersion.Load() != loss {
+				r.ingestMu.Unlock()
+				return
+			}
+			closed, ok := r.Store.ConfirmMissing(token, now)
+			r.ingestMu.Unlock()
+			if r.activeResync != nil {
+				r.activeResync.touch(token.Identity)
+			}
+			if ok {
+				r.releaseClosedSession(closed, "verified missing after conntrack resync")
+			}
+		case err == nil && exactObservation(token.Identity, record):
+			if r.activeResync != nil {
+				r.activeResync.touch(record.Identity)
+			}
+			r.Store.ObserveRetirement(domain.ConntrackIdentity(record.Identity))
+			if token.ID != "" {
+				r.applyRecord(record, now, conntrack.EventUpdate, false)
+			}
+		default:
+			r.getUnavailable.Add(1)
+			status, reason := domain.TrackingStale, "conntrack resync verification unavailable"
+			if err == nil || errors.Is(err, conntrack.ErrAmbiguousIdentity) {
+				status, reason = domain.TrackingAmbiguous, "conntrack resync verification found conflicting identity"
+			}
+			r.Store.MarkObservationUnverified(token, status, reason)
+		}
+	})
+}
+
+func exactObservation(identity domain.ConntrackIdentity, record conntrack.Record) bool {
+	return record.Identity.BootID == identity.BootID && record.Identity.NetworkNS == identity.NetworkNS &&
+		record.Identity.Zone == identity.Zone && record.Identity.Family == identity.Family &&
+		record.Identity.Original == identity.Original &&
+		(identity.ID == 0 || record.Presence.ID && record.Identity.ID == identity.ID) &&
+		(identity.KernelStart == 0 || record.Presence.Timestamp && record.Identity.KernelStart == identity.KernelStart)
 }
 
 func (r *Runtime) verifyExpiredCandidate(parent context.Context, candidate domain.RuntimeSession) {
@@ -414,9 +388,15 @@ func (r *Runtime) verifyExpiredCandidate(parent context.Context, candidate domai
 	}
 	switch {
 	case err == nil && record.Presence.Timeout && record.Timeout > 0:
+		if r.activeResync != nil {
+			r.activeResync.touch(record.Identity)
+		}
 		r.applyRecord(record, now, conntrack.EventUpdate, false)
 	case errors.Is(err, conntrack.ErrFlowNotFound):
 		if closed, ok := r.Store.CloseVerifiedExpired(candidate, now); ok {
+			if r.activeResync != nil {
+				r.activeResync.touch(candidate.Identity)
+			}
 			r.releaseClosedSession(closed, "verified conntrack expiry")
 		}
 	default:
@@ -430,44 +410,17 @@ func (r *Runtime) verifyExpiredCandidate(parent context.Context, candidate domai
 	}
 }
 
-func (r *Runtime) reconcileMissing(seen []domain.ConntrackIdentity, before, now time.Time, reason string) {
-	removed := r.Store.ReconcileMissing(seen, before, now, reason)
-	for _, value := range removed {
-		r.releaseClosedSession(value, reason)
-	}
-}
-
-func (r *Runtime) dumpLimits() conntrack.DumpLimits {
-	maxRecords := r.Store.Capacity()
-	if maxRecords <= 0 {
-		maxRecords = 200000
-	}
-	maxBytes := int64(maxRecords) * 2048
-	if maxBytes < 64<<20 {
-		maxBytes = 64 << 20
-	}
-	return conntrack.DumpLimits{MaxRecords: maxRecords, MaxBytes: maxBytes, Deadline: 30 * time.Second}
-}
-
-func (r *Runtime) consume(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case ev := <-r.queue:
-			r.applyEvent(ev)
-		}
-	}
-}
-
 func (r *Runtime) applyEvent(ev conntrack.Event) {
 	r.applyMu.Lock()
 	defer r.applyMu.Unlock()
+	if r.activeResync != nil {
+		r.activeResync.touch(ev.Record.Identity)
+	}
 	if r.excludedSessionRecord(ev.Record) && r.Store.ForgetTelemetry(ev.Record.Identity) {
 		return
 	}
 	if ev.Kind == conntrack.EventDestroy {
-		if closed, ok := r.Store.Close(ev.Record.Identity, "conntrack destroy", eventTime(ev.Received)); ok {
+		if closed, ok := r.Store.CloseFromDestroy(ev.Record, eventTime(ev.Received)); ok {
 			r.releaseClosedSession(closed, "conntrack destroy")
 		}
 		return
@@ -541,7 +494,7 @@ func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind connt
 	if r.retireClosingInput(record, now) {
 		return
 	}
-	v, created, changed, err := r.Store.ApplyObserved(record, now)
+	v, created, changes, err := r.Store.ApplyObservation(record, now)
 	if err != nil {
 		if errors.Is(err, session.ErrTelemetryRetired) {
 			return
@@ -551,18 +504,34 @@ func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind connt
 			return
 		}
 		if errors.Is(err, session.ErrRuntimeCapacity) {
-			// RuntimeStore increments its bounded-capacity counter. Keep
-			// this path out of the event-drop counter.
+			return // Reported separately from lost conntrack observations.
 		}
 		r.setDegraded(err)
 		return
 	}
+	changed, structural := changes.Changed, changes.Structural
 	r.mu.RLock()
-	program := r.program
+	program, hostGeneration := r.program, r.hostAddressGeneration
 	r.mu.RUnlock()
-	if sourceZone, destinationZone, connectionType := r.sessionMetadata(program, v); sourceZone != "" || destinationZone != "" {
-		if enriched, enrichErr := r.Store.SetZones(v.SessionID, sourceZone, destinationZone, connectionType); enrichErr == nil {
-			changed = changed || enriched.Revision != v.Revision
+	if structural || v.PolicyGeneration != program.Generation || v.HostAddressGeneration != hostGeneration {
+		if !structural {
+			current, ok := r.Store.Get(v.SessionID)
+			if !ok {
+				return
+			}
+			v = current
+		}
+		source, destination, kind := r.sessionMetadata(program, v)
+		if enriched, err := r.Store.Classify(v.SessionID, source, destination, hostGeneration, kind); err == nil {
+			classificationChanged := enriched.SourceZone != v.SourceZone || enriched.DestinationZone != v.DestinationZone || enriched.ConnectionType != v.ConnectionType
+			if classificationChanged || changes.PolicyDestination {
+				structural, changed = true, true
+				if !created && v.CacheState == domain.CacheCached {
+					if invalidated, err := r.Store.Invalidate(v.SessionID, program.Generation, "flow classification changed", now); err == nil {
+						enriched = invalidated
+					}
+				}
+			}
 			v = enriched
 		}
 	}
@@ -575,7 +544,7 @@ func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind connt
 	}
 	// A repeated snapshot is observation, not a retry trigger for an
 	// invalidated or unavailable decision. A live event may retry it.
-	if created || changed || v.PolicyGeneration != r.CurrentGeneration() ||
+	if structural || v.PolicyGeneration != r.CurrentGeneration() ||
 		publishUpdate && v.CacheState != domain.CacheCached {
 		r.evaluateObserved(v)
 	}
@@ -589,7 +558,7 @@ func (r *Runtime) applyRecord(record conntrack.Record, now time.Time, kind connt
 	r.mu.RLock()
 	inspectionRuntime := r.inspection
 	r.mu.RUnlock()
-	if inspectionRuntime != nil && (created || changed) {
+	if inspectionRuntime != nil && structural {
 		inspectionRuntime.OnSessionChanged(v)
 	}
 }
@@ -622,6 +591,13 @@ func (r *Runtime) CurrentProgram() connectivity.Program {
 	defer r.mu.RUnlock()
 	return r.program.Clone()
 }
+
+func (r *Runtime) inspectionSelection(view connectivity.View) connectivity.InspectionSelection {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return connectivity.SelectInspection(r.program, view)
+}
+
 func (r *Runtime) CurrentGeneration() uint64 { r.mu.RLock(); defer r.mu.RUnlock(); return r.generation }
 
 func (r *Runtime) Activate(program connectivity.Program, generation uint64, reason string) error {
@@ -991,6 +967,14 @@ func (r *Runtime) Health() (bool, string) {
 	}
 	return !r.degraded, r.lastError
 }
+func (r *Runtime) startWorker(run func()) {
+	r.workers.Add(1)
+	go func() {
+		defer r.workers.Done()
+		run()
+	}()
+}
+
 func (r *Runtime) Stop() error {
 	r.mu.Lock()
 	cancel := r.cancel
@@ -1001,8 +985,10 @@ func (r *Runtime) Stop() error {
 	if cancel != nil {
 		cancel()
 	}
+	var err error
 	if r.Source != nil {
-		return r.Source.Close()
+		err = r.Source.Close()
 	}
-	return nil
+	r.workers.Wait()
+	return err
 }

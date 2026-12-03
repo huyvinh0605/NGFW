@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,12 +15,12 @@ import (
 
 type queryGetSource struct {
 	conntrack.Source
-	gets int
+	gets atomic.Int64
 	get  func(context.Context, conntrack.Identity) (conntrack.Record, error)
 }
 
 func (s *queryGetSource) Get(ctx context.Context, id conntrack.Identity) (conntrack.Record, error) {
-	s.gets++
+	s.gets.Add(1)
 	if s.get != nil {
 		return s.get(ctx, id)
 	}
@@ -50,14 +51,22 @@ func TestM2NarrowSessionQueryRefreshesShortFlowCounters(t *testing.T) {
 	base.SetSnapshot(record)
 	service := NewRuntimeServiceAdapter(runtime, nil, nil)
 
-	// The ordinary session list must also show counters for a small flow set.
-	all, err := service.ListSessions(context.Background(), domain.SessionQuery{})
-	if err != nil || len(all.Items) != 1 || source.gets != 1 || all.Items[0].PacketsOriginal != 6 || all.Items[0].PacketsReply != 5 {
-		t.Fatalf("small unfiltered query did not refresh: page=%+v gets=%d err=%v", all, source.gets, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runtime.runCtx = ctx
+	runtime.startCounterWorkers(ctx)
+	all, err := service.ListSessions(ctx, domain.SessionQuery{})
+	if err != nil || len(all.Items) != 1 || all.Items[0].PacketsOriginal != 0 {
+		t.Fatalf("list did not return the existing snapshot: %+v %v", all, err)
 	}
-	page, err := service.ListSessions(context.Background(), domain.SessionQuery{SourceIP: record.OriginalTuple.SrcIP.String(), DestinationIP: record.OriginalTuple.DstIP.String()})
-	if err != nil || len(page.Items) != 1 || source.gets != 2 {
-		t.Fatalf("narrow query failed: page=%+v gets=%d err=%v", page, source.gets, err)
+	// Detail waits for the same queued sample before returning.
+	refreshed, err := service.GetSession(ctx, created.SessionID)
+	if err != nil || refreshed.PacketsOriginal != 6 || source.gets.Load() != 1 {
+		t.Fatalf("detail did not share the refresh: %+v %v", refreshed, err)
+	}
+	page, err := service.ListSessions(ctx, domain.SessionQuery{SourceIP: record.OriginalTuple.SrcIP.String(), DestinationIP: record.OriginalTuple.DstIP.String()})
+	if err != nil || len(page.Items) != 1 || source.gets.Load() != 1 {
+		t.Fatalf("narrow query failed: page=%+v gets=%d err=%v", page, source.gets.Load(), err)
 	}
 	value := page.Items[0]
 	if value.PacketsOriginal != 6 || value.PacketsReply != 5 || value.BytesOriginal != 398 || value.BytesReply != 1696 {
@@ -68,12 +77,7 @@ func TestM2NarrowSessionQueryRefreshesShortFlowCounters(t *testing.T) {
 			t.Fatalf("counter quality stayed missing after exact Get: %+v", value.Quality)
 		}
 	}
-	record.PacketsOriginal, record.PacketsReply = 8, 7
-	base.SetSnapshot(record)
-	value, err = service.GetSession(context.Background(), created.SessionID)
-	if err != nil || value.PacketsOriginal != 8 || value.PacketsReply != 7 {
-		t.Fatalf("single-session read did not refresh: value=%+v err=%v", value, err)
-	}
+
 }
 
 func TestM2LargeUnfilteredSessionListBoundsKernelQueries(t *testing.T) {
@@ -85,9 +89,12 @@ func TestM2LargeUnfilteredSessionListBoundsKernelQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runtime.runCtx = ctx
 	page, err := NewRuntimeServiceAdapter(runtime, nil, nil).ListSessions(context.Background(), domain.SessionQuery{})
-	if err != nil || page.Total != 9 || source.gets != maxQueryCounterRefresh {
-		t.Fatalf("large unfiltered query was not bounded: total=%d gets=%d err=%v", page.Total, source.gets, err)
+	if err != nil || page.Total != 9 || len(runtime.counters.jobs) != maxQueryCounterRefresh || source.gets.Load() != 0 {
+		t.Fatalf("large unfiltered query was not bounded: total=%d gets=%d err=%v", page.Total, source.gets.Load(), err)
 	}
 }
 
@@ -109,6 +116,10 @@ func TestM2QueryGetRejectsDifferentIncarnation(t *testing.T) {
 		wrong.PacketsOriginal, wrong.PacketsReply = 100, 100
 		return wrong, nil
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runtime.runCtx = ctx
+	runtime.startCounterWorkers(ctx)
 	service := NewRuntimeServiceAdapter(runtime, nil, nil)
 	value, err := service.GetSession(context.Background(), created.SessionID)
 	if err != nil || value.PacketsOriginal != 0 || value.PacketsReply != 0 || runtime.Store.Stats().Active != 1 {

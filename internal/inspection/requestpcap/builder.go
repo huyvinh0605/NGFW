@@ -52,42 +52,74 @@ func SyntheticTuple(flowID uint32) FlowTuple {
 // process. All 32 bits are encoded in the synthetic client IP/port tuple, so
 // live worker jobs cannot reuse a tuple until the counter wraps. A worker must
 // fail closed or restart its Suricata process before that wrap.
+// Size gives exact capture bytes and an upper bound on temporary builder bytes.
+type Size struct {
+	CaptureBytes int
+	ScratchBytes int
+}
+
+const syntheticResponse = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+type requestLayout struct {
+	uri          string
+	headerBytes  int
+	payloadBytes int
+}
+
+// Measure validates lengths without copying the body or constructing packets.
+// The same layout is used by Build so admission precedes expensive allocations.
+func Measure(request inspection.GateHTTPRequest) (Size, error) {
+	layout, err := measureRequest(request)
+	if err != nil {
+		return Size{}, err
+	}
+	return captureSize(layout, len(request.Headers))
+}
+
+func captureSize(layout requestLayout, headers int) (Size, error) {
+	segments := (layout.payloadBytes + segmentBytes - 1) / segmentBytes
+	capture := 24 + (9+2*segments)*70 + layout.payloadBytes + len(syntheticResponse)
+	if capture > maxCaptureBytes {
+		return Size{}, ErrCaptureLimit
+	}
+	return Size{CaptureBytes: capture, ScratchBytes: layout.payloadBytes + headers*32 + 4096}, nil
+}
+
 func Build(request inspection.GateHTTPRequest, flowID uint32) ([]byte, error) {
-	payload, err := semanticRequest(request)
+	layout, err := measureRequest(request)
 	if err != nil {
 		return nil, err
 	}
-	pcap := new(bytes.Buffer)
-	pcap.Grow(min(maxCaptureBytes, len(payload)+1024))
-	_ = binary.Write(pcap, binary.LittleEndian, uint32(0xa1b2c3d4))
-	_ = binary.Write(pcap, binary.LittleEndian, uint16(2))
-	_ = binary.Write(pcap, binary.LittleEndian, uint16(4))
-	_ = binary.Write(pcap, binary.LittleEndian, uint32(0))
-	_ = binary.Write(pcap, binary.LittleEndian, uint32(0))
-	_ = binary.Write(pcap, binary.LittleEndian, uint32(65535))
-	_ = binary.Write(pcap, binary.LittleEndian, uint32(1)) // Ethernet
+	size, err := captureSize(layout, len(request.Headers))
+	if err != nil {
+		return nil, err
+	}
+	payload := serializeRequest(request, layout)
+	pcap := make([]byte, size.CaptureBytes)
+	binary.LittleEndian.PutUint32(pcap, 0xa1b2c3d4)
+	binary.LittleEndian.PutUint16(pcap[4:], 2)
+	binary.LittleEndian.PutUint16(pcap[6:], 4)
+	binary.LittleEndian.PutUint32(pcap[16:], 65535)
+	binary.LittleEndian.PutUint32(pcap[20:], 1)
 	clientSeq, serverSeq := clientSequence, serverSequence
 	packetNumber := uint32(0)
-	write := func(fromClient bool, flags byte, data []byte) error {
-		if len(data) > segmentBytes {
-			return ErrCaptureLimit
-		}
+	offset := 24
+	write := func(fromClient bool, flags byte, data []byte) {
 		seq, ack := serverSeq, clientSeq
 		if fromClient {
 			seq, ack = clientSeq, serverSeq
 		}
-		packet := makePacket(fromClient, flowID, uint16(packetNumber+1), seq, ack, flags, data)
-		if pcap.Len()+16+len(packet) > maxCaptureBytes {
-			return ErrCaptureLimit
-		}
-		_ = binary.Write(pcap, binary.LittleEndian, uint32(1+packetNumber/1000))
-		_ = binary.Write(pcap, binary.LittleEndian, uint32(packetNumber%1000*1000))
-		_ = binary.Write(pcap, binary.LittleEndian, uint32(len(packet)))
-		_ = binary.Write(pcap, binary.LittleEndian, uint32(len(packet)))
-		_, _ = pcap.Write(packet)
+		length := 54 + len(data)
+		record := pcap[offset : offset+16+length]
+		binary.LittleEndian.PutUint32(record, 1+packetNumber/1000)
+		binary.LittleEndian.PutUint32(record[4:], packetNumber%1000*1000)
+		binary.LittleEndian.PutUint32(record[8:], uint32(length))
+		binary.LittleEndian.PutUint32(record[12:], uint32(length))
+		fillPacket(record[16:], fromClient, flowID, uint16(packetNumber+1), seq, ack, flags, data)
+		offset += 16 + length
 		packetNumber++
 		advance := uint32(len(data))
-		if flags&0x03 != 0 { // SYN and FIN each consume one sequence number.
+		if flags&0x03 != 0 {
 			advance++
 		}
 		if fromClient {
@@ -95,80 +127,84 @@ func Build(request inspection.GateHTTPRequest, flowID uint32) ([]byte, error) {
 		} else {
 			serverSeq += advance
 		}
-		return nil
 	}
-	if err := write(true, 0x02, nil); err != nil { // SYN
-		return nil, err
-	}
-	if err := write(false, 0x12, nil); err != nil { // SYN, ACK
-		return nil, err
-	}
-	if err := write(true, 0x10, nil); err != nil { // ACK
-		return nil, err
-	}
+	write(true, 0x02, nil)
+	write(false, 0x12, nil)
+	write(true, 0x10, nil)
 	for len(payload) != 0 {
 		length := min(len(payload), segmentBytes)
-		if err := write(true, 0x18, payload[:length]); err != nil { // PSH, ACK
-			return nil, err
-		}
+		write(true, 0x18, payload[:length])
 		payload = payload[length:]
+		if len(payload) != 0 {
+			// Keep the synthetic sender inside the advertised TCP receive
+			// window even when inspecting a multi-megabyte decoded body.
+			write(false, 0x10, nil)
+		}
 	}
-	if err := write(false, 0x10, nil); err != nil {
-		return nil, err
-	}
-	response := []byte("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-	if err := write(false, 0x18, response); err != nil {
-		return nil, err
-	}
-	if err := write(true, 0x10, nil); err != nil {
-		return nil, err
-	}
-	if err := write(true, 0x11, nil); err != nil { // FIN, ACK
-		return nil, err
-	}
-	if err := write(false, 0x10, nil); err != nil {
-		return nil, err
-	}
-	if err := write(false, 0x11, nil); err != nil {
-		return nil, err
-	}
-	if err := write(true, 0x10, nil); err != nil {
-		return nil, err
-	}
-	return pcap.Bytes(), nil
+	write(false, 0x10, nil)
+	write(false, 0x18, []byte(syntheticResponse))
+	write(true, 0x10, nil)
+	write(true, 0x11, nil)
+	write(false, 0x10, nil)
+	write(false, 0x11, nil)
+	write(true, 0x10, nil)
+	return pcap, nil
 }
 
-func semanticRequest(request inspection.GateHTTPRequest) ([]byte, error) {
+func measureRequest(request inspection.GateHTTPRequest) (requestLayout, error) {
 	if len(request.Method) > 64 || !token(request.Method) || !validHost(request.Host) || len(request.Body) > maxBodyBytes || len(request.Headers) > 256 {
-		return nil, ErrInvalidRequest
+		return requestLayout{}, ErrInvalidRequest
 	}
 	path := request.Path
 	if path == "" {
 		path = "/"
 	}
-	if len(path)+len(request.RawQuery)+1 > maxURLBytes {
-		return nil, ErrCaptureLimit
+	if len(path) > maxURLBytes || len(request.RawQuery) > maxURLBytes || len(path)+len(request.RawQuery)+1 > maxURLBytes {
+		return requestLayout{}, ErrCaptureLimit
 	}
 	if !strings.HasPrefix(path, "/") || !singleLine(path) || !singleLine(request.RawQuery) {
-		return nil, ErrInvalidRequest
+		return requestLayout{}, ErrInvalidRequest
 	}
 	uri := path
 	if request.RawQuery != "" {
 		uri += "?" + request.RawQuery
 	}
 	if !ascii(uri) {
-		return nil, ErrInvalidRequest
+		return requestLayout{}, ErrInvalidRequest
 	}
-	var wire bytes.Buffer
-	wire.Grow(min(maxCaptureBytes, len(request.Body)+1024))
-	wire.WriteString(request.Method + " " + uri + " HTTP/1.1\r\n")
-	wire.WriteString("Host: " + request.Host + "\r\n")
+	headerBytes := len(request.Method) + 1 + len(uri) + len(" HTTP/1.1\r\nHost: ") + len(request.Host) + 2
+	headerBytes += len("Content-Length: ") + len(strconv.Itoa(len(request.Body))) + len("\r\nConnection: close\r\n\r\n")
+	for key, values := range request.Headers {
+		if len(key) > 256 || !token(key) {
+			return requestLayout{}, ErrInvalidRequest
+		}
+		if excludedHeader(key) {
+			continue
+		}
+		for _, value := range values {
+			if !singleLine(value) {
+				return requestLayout{}, ErrInvalidRequest
+			}
+			if len(value) > maxHeaderBytes || headerBytes+len(key)+len(value)+4 > maxHeaderBytes {
+				return requestLayout{}, ErrCaptureLimit
+			}
+			headerBytes += len(key) + len(value) + 4
+		}
+	}
+	if headerBytes > maxHeaderBytes {
+		return requestLayout{}, ErrCaptureLimit
+	}
+	return requestLayout{uri: uri, headerBytes: headerBytes, payloadBytes: headerBytes + len(request.Body)}, nil
+}
+
+func serializeRequest(request inspection.GateHTTPRequest, layout requestLayout) []byte {
+	wire := bytes.NewBuffer(make([]byte, 0, layout.payloadBytes))
+	wire.WriteString(request.Method + " " + layout.uri + " HTTP/1.1\r\nHost: " + request.Host + "\r\n")
 	keys := make([]string, 0, len(request.Headers))
 	for key := range request.Headers {
-		if len(key) > 256 || !token(key) {
-			return nil, ErrInvalidRequest
+		if !excludedHeader(key) {
+			keys = append(keys, key)
 		}
-		keys = append(keys, key)
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		left, right := strings.ToLower(keys[i]), strings.ToLower(keys[j])
@@ -178,25 +214,21 @@ func semanticRequest(request inspection.GateHTTPRequest) ([]byte, error) {
 		return left < right
 	})
 	for _, key := range keys {
-		if excludedHeader(key) {
-			continue
-		}
 		for _, value := range request.Headers[key] {
-			if !singleLine(value) {
-				return nil, ErrInvalidRequest
-			}
-			if len(value) > maxHeaderBytes || wire.Len()+len(key)+len(value)+4 > maxHeaderBytes {
-				return nil, ErrCaptureLimit
-			}
 			wire.WriteString(http.CanonicalHeaderKey(key) + ": " + value + "\r\n")
 		}
 	}
 	wire.WriteString("Content-Length: " + strconv.Itoa(len(request.Body)) + "\r\nConnection: close\r\n\r\n")
-	if wire.Len() > maxHeaderBytes {
-		return nil, ErrCaptureLimit
-	}
 	wire.Write(request.Body)
-	return wire.Bytes(), nil
+	return wire.Bytes()
+}
+
+func semanticRequest(request inspection.GateHTTPRequest) ([]byte, error) {
+	layout, err := measureRequest(request)
+	if err != nil {
+		return nil, err
+	}
+	return serializeRequest(request, layout), nil
 }
 
 func excludedHeader(key string) bool {
@@ -243,7 +275,7 @@ func validHost(host string) bool {
 	return host != "" && len(host) <= 255 && singleLine(host) && ascii(host) && !strings.ContainsAny(host, " /?#@\\")
 }
 
-func makePacket(fromClient bool, flowID uint32, identifier uint16, seq, ack uint32, flags byte, payload []byte) []byte {
+func fillPacket(packet []byte, fromClient bool, flowID uint32, identifier uint16, seq, ack uint32, flags byte, payload []byte) {
 	var sourceIP, destinationIP [4]byte
 	var sourcePort, destinationPort uint16
 	var sourceMAC, destinationMAC [6]byte
@@ -260,7 +292,6 @@ func makePacket(fromClient bool, flowID uint32, identifier uint16, seq, ack uint
 		sourcePort, destinationPort = 80, clientPort
 		sourceMAC, destinationMAC = [6]byte{2, 0, 0, 0, 0, 2}, [6]byte{2, 0, 0, 0, 0, 1}
 	}
-	packet := make([]byte, 14+20+20+len(payload))
 	copy(packet[0:6], destinationMAC[:])
 	copy(packet[6:12], sourceMAC[:])
 	binary.BigEndian.PutUint16(packet[12:14], 0x0800)
@@ -281,17 +312,27 @@ func makePacket(fromClient bool, flowID uint32, identifier uint16, seq, ack uint
 	tcp[12], tcp[13] = 0x50, flags
 	binary.BigEndian.PutUint16(tcp[14:16], 64240)
 	copy(tcp[20:], payload)
-	pseudo := make([]byte, 12+len(tcp))
+	var pseudo [12]byte
 	copy(pseudo[0:4], sourceIP[:])
 	copy(pseudo[4:8], destinationIP[:])
 	pseudo[9] = 6
 	binary.BigEndian.PutUint16(pseudo[10:12], uint16(len(tcp)))
-	copy(pseudo[12:], tcp)
-	binary.BigEndian.PutUint16(tcp[16:18], checksum(pseudo))
-	return packet
+	sum := checksumSum(pseudo[:]) + checksumSum(tcp)
+	for sum>>16 != 0 {
+		sum = sum&0xffff + sum>>16
+	}
+	binary.BigEndian.PutUint16(tcp[16:18], ^uint16(sum))
 }
 
 func checksum(data []byte) uint16 {
+	sum := checksumSum(data)
+	for sum>>16 != 0 {
+		sum = sum&0xffff + sum>>16
+	}
+	return ^uint16(sum)
+}
+
+func checksumSum(data []byte) uint32 {
 	var sum uint32
 	for len(data) >= 2 {
 		sum += uint32(binary.BigEndian.Uint16(data[:2]))
@@ -303,5 +344,5 @@ func checksum(data []byte) uint16 {
 	for sum>>16 != 0 {
 		sum = (sum & 0xffff) + (sum >> 16)
 	}
-	return ^uint16(sum)
+	return sum
 }

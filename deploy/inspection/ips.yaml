@@ -15,6 +15,11 @@ nfq:
   fail-open: yes
 stream:
   inline: yes
+  # Policy activation or sensor recovery can select an already-established TCP
+  # connection. Pick up its stream so a clean reply is not exception-dropped
+  # solely because this sensor did not observe the handshake. Keep inspecting
+  # subsequent packets; pass-flow/bypass would hide later signatures.
+  midstream: true
 outputs:
   - eve-log:
       enabled: yes

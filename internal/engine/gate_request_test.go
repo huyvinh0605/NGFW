@@ -57,6 +57,34 @@ func TestM4EvaluateRequestAuthoritativeVerdicts(t *testing.T) {
 	}
 }
 
+func TestStaleRulesetEvidenceCannotBecomeCompleteForCleanOrBlockingResults(t *testing.T) {
+	for _, blocking := range []bool{false, true} {
+		service := gateTestService(t, gateTestConfig())
+		service.ActivationArtifacts = func(uint64) domain.RequestGateArtifacts {
+			return domain.RequestGateArtifacts{RulesetHash: strings.Repeat("a", 64)}
+		}
+		open := gateTestOpen(false)
+		connection, err := service.OpenConnection(context.Background(), open)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := gateRequestInput(open, connection)
+		input.Inspection.RulesetHash = strings.Repeat("b", 64)
+		if blocking {
+			input.Inspection.Alerts = []domain.RequestAlert{{Detector: "suricata", SignatureID: "9904001", Action: "allowed"}}
+		}
+		decision, err := service.EvaluateRequest(context.Background(), input)
+		if err != nil || decision.Coverage != domain.RequestCoverageUnavailable || decision.ReasonCode != "GATE_SENSOR_UNAVAILABLE" {
+			t.Fatalf("stale ruleset accepted, blocking=%v: %+v %v", blocking, decision, err)
+		}
+		input.Inspection.RulesetHash = strings.Repeat("a", 64)
+		decision, err = service.EvaluateRequest(context.Background(), input)
+		if err != nil || decision.Coverage != domain.CoverageComplete {
+			t.Fatalf("matching ruleset rejected: %+v %v", decision, err)
+		}
+	}
+}
+
 func TestM4RequestBindsSessionArrivingAfterConnectionOpen(t *testing.T) {
 	service := gateTestService(t, gateTestConfig())
 	open := gateTestOpen(false)

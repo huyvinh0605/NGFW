@@ -40,6 +40,9 @@ func (r *Runtime) TerminateContext(ctx context.Context, id, reason string) error
 		// receive an error rather than a success notification or a hidden row.
 		return fmt.Errorf("session blocked but conntrack termination failed: %w", err)
 	}
+	if r.activeResync != nil {
+		r.activeResync.touch(value.Identity)
+	}
 	if closed, ok := r.Store.Close(value.Identity, reason, time.Now().UTC()); ok {
 		r.releaseClosedSession(closed, reason)
 	}

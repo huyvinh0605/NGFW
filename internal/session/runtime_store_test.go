@@ -330,8 +330,8 @@ func TestRuntimeStoreSameTupleNewIncarnationDoesNotMerge(t *testing.T) {
 	if err != nil || !created || first.SessionID == second.SessionID {
 		t.Fatalf("new incarnation merged with old: first=%s second=%s created=%v err=%v", first.SessionID, second.SessionID, created, err)
 	}
-	removed := s.ReconcileMissing([]domain.ConntrackIdentity{reused.Identity}, now, now.Add(2*time.Second), "verified absent")
-	if len(removed) != 1 || removed[0].SessionID != first.SessionID {
+	removed, closed := s.ConfirmMissing(ObservationToken{ID: first.SessionID, Identity: first.Identity, Revision: first.Revision, Observed: first.LastObservedAt, Version: first.ObservationVersion}, now.Add(2*time.Second))
+	if !closed || removed.SessionID != first.SessionID {
 		t.Fatalf("incorrect resync removal: %+v", removed)
 	}
 	if _, ok := s.Get(second.SessionID); !ok {
@@ -371,8 +371,8 @@ func TestRuntimeStoreReconcileMissingRemovesStaleIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	removed := s.ReconcileMissing([]domain.ConntrackIdentity{first.Identity}, started.Add(time.Second), started.Add(2*time.Second), "resync stale")
-	if len(removed) != 1 || removed[0].SessionID != secondValue.SessionID {
+	removed, closed := s.ConfirmMissing(ObservationToken{ID: secondValue.SessionID, Identity: secondValue.Identity, Revision: secondValue.Revision, Observed: secondValue.LastObservedAt, Version: secondValue.ObservationVersion}, started.Add(2*time.Second))
+	if !closed || removed.SessionID != secondValue.SessionID {
 		t.Fatalf("removed=%+v", removed)
 	}
 	if _, ok := s.Get(firstValue.SessionID); !ok {

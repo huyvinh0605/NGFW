@@ -13,9 +13,10 @@ import (
 // the fence is released. Capacity exhaustion
 // falls back to normal tracking instead of forgetting a flow without a fence.
 type retiredTelemetry struct {
-	Identity    domain.ConntrackIdentity
-	At          time.Time
-	RemoveAfter time.Time
+	ObservationVersion uint64
+	Identity           domain.ConntrackIdentity
+	At                 time.Time
+	RemoveAfter        time.Time
 }
 
 func retiredIdentityMatches(previous, current domain.ConntrackIdentity) bool {
@@ -92,12 +93,13 @@ func (s *RuntimeStore) RetireClosingTelemetry(record conntrack.Record, now time.
 	if previous, exists := s.retiredTelemetry[key]; exists && previous.Identity.KernelStart != 0 && identity.KernelStart != 0 && identity.KernelStart < previous.Identity.KernelStart {
 		return "", true
 	}
-	s.retiredTelemetry[key] = retiredTelemetry{Identity: identity, At: now}
+	s.retiredTelemetry[key] = retiredTelemetry{Identity: identity, At: now, ObservationVersion: s.retiredTelemetry[key].ObservationVersion + 1}
 	if id != "" {
 		s.removeIndexesLocked(id)
 		delete(s.byID, id)
 		s.stats.Active = uint64(len(s.byID))
 		s.revision++
+		s.queryRevision++
 	}
 	return id, true
 }

@@ -52,6 +52,28 @@ func TestReduceInspectionOnlyIPSStrongMismatchCreatesGuard(t *testing.T) {
 	}
 }
 
+func TestPacketAlertPreservesUnfinishedGuardRemoval(t *testing.T) {
+	now := time.Now().UTC()
+	for _, status := range []domain.EnforcementStatus{domain.EnforcementPending, domain.EnforcementFailed, domain.EnforcementUnavailable} {
+		current := domain.RuntimeSession{SessionID: "guard-owner", Decision: domain.DecisionAllow}
+		state := domain.DefaultSessionInspection()
+		state.Generation = 1
+		state.Enforcement = domain.EnforcementResult{Mechanism: domain.EnforcementNFTSessionGuard,
+			RequestedAction: domain.DecisionAllow, Status: status, OperationID: "remove-owned-guard"}
+		current.Inspection = &state
+		obs := inspection.Observation{ID: "native-packet-alert", IngestedAt: now,
+			Source: inspection.SourcePosition{Mode: domain.InspectionModeIPS},
+			Alert:  &inspection.AlertObservation{SignatureAction: "blocked"}}
+		result := ReduceInspection(current, connectivity.InspectionSelection{Mode: domain.InspectionModeIPS, Generation: 1}, obs, now)
+		if result.Next.Enforcement.OperationID != "remove-owned-guard" ||
+			result.Next.Enforcement.RequestedAction != domain.DecisionAllow ||
+			result.Next.Enforcement.Mechanism != domain.EnforcementNFTSessionGuard ||
+			result.Threat == nil || result.Threat.Enforcement.Mechanism != domain.EnforcementSuricataNFQueue {
+			t.Fatalf("packet evidence discarded %s cleanup ownership: %+v", status, result)
+		}
+	}
+}
+
 func TestThreatVerdictDoesNotTurnPacketDropIntoSessionDrop(t *testing.T) {
 	now := time.Now().UTC()
 	rawSeverity := 1

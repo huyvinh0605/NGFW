@@ -171,8 +171,8 @@ func (supervisor *RuntimeSupervisor) Reconcile(ctx context.Context) error {
 		supervisor.failure = "GATE_INTERCEPTION_UNAVAILABLE"
 		return nil
 	}
-	if supervisor.active != nil && beat.FailureCode != "" {
-		supervisor.Close() // retire a stopped listener or poisoned detector pool
+	if supervisor.active != nil && beat.FailureCode != "" && beat.FailureCode != "GATE_SENSOR_UNAVAILABLE" {
+		supervisor.Close() // listener/descriptor failures retire the runtime; workers recover in their own slots
 	}
 	if supervisor.active == nil {
 		active, err := supervisor.Factory(ctx, next)

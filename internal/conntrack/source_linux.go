@@ -118,8 +118,9 @@ func receiveConntrackEvents(ctx context.Context, networkNS, bootID string, sink 
 				sink.ReportLoss(Loss{Reason: decodeErr.Error(), Count: 1, At: time.Now().UTC()})
 				continue
 			}
-			if !sink.TryEnqueue(Event{Kind: kind, Record: record, Received: time.Now().UTC()}) {
-				sink.ReportLoss(Loss{Reason: "event sink queue full", Count: 1, At: time.Now().UTC()})
+			at := time.Now().UTC()
+			if !sink.TryEnqueue(Event{Kind: kind, Record: record, Received: at}) {
+				sink.ReportLoss(Loss{QueueRejected: true, Reason: "event sink queue full", Count: 1, At: at})
 			}
 		}
 	}

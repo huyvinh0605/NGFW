@@ -1,9 +1,13 @@
 package eve
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +15,90 @@ import (
 	"github.com/kltngfw/ngfw/internal/domain"
 	"github.com/kltngfw/ngfw/internal/inspection"
 )
+
+func TestReaderBufferedDrainPreservesPhysicalOffsets(t *testing.T) {
+	for _, ending := range []string{"\n", "\r\n"} {
+		t.Run(fmt.Sprintf("ending-%d", len(ending)), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "eve.json")
+			large := `{"event_type":"flow","extra":"` + strings.Repeat("x", 5000) + `"}`
+			good := `{"event_type":"stats"}`
+			discovery := `{"event_type":"alert","alert":{"signature_id":9900001,"signature":"discovery"}}`
+			partial := `{"event_type":"http"`
+			data := []byte(large + ending + good + ending + discovery + ending + partial)
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			cp := &MemoryCheckpointStore{}
+			reader := NewReader(path, inspection.SourcePosition{SensorID: "ids", SensorEpoch: "a"}, cp)
+			reader.LineBytes = len(large) + len(ending)
+			reader.DiscoverySIDs = map[uint32]struct{}{9900001: {}}
+			sink := &collectingSink{}
+			offset := int64(0)
+			if _, err := reader.consumeAvailable(file, "inode", &offset, int64(len(data)), sink); err != nil {
+				t.Fatal(err)
+			}
+			complete := bytes.LastIndex(data, []byte(ending)) + len(ending)
+			if offset != int64(complete) || cp.Value.Offset != offset || sink.Len() != 3 {
+				t.Fatalf("partial line advanced checkpoint: offset=%d checkpoint=%d rows=%d", offset, cp.Value.Offset, sink.Len())
+			}
+			for i, row := range sink.Items() {
+				physical := data[row.Source.ByteStart:row.Source.ByteEnd]
+				raw := bytes.TrimSuffix(physical, []byte(ending))
+				if row.ID != EventID(row.Source, raw) {
+					t.Fatalf("physical ID changed at record %d", i)
+				}
+				if i == 2 && (row.Kind != "discovery" || !row.Alert.InternalDiscovery) {
+					t.Fatal("discovery normalization lost")
+				}
+			}
+			output, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = output.WriteString("}" + ending)
+			if closeErr := output.Close(); err != nil || closeErr != nil {
+				t.Fatalf("append partial line: %v %v", err, closeErr)
+			}
+			info, _ := file.Stat()
+			if _, err := reader.consumeAvailable(file, "inode", &offset, info.Size(), sink); err != nil || sink.Len() != 4 || offset != info.Size() {
+				t.Fatalf("partial append lost: %d rows=%d error=%v", offset, sink.Len(), err)
+			}
+		})
+	}
+}
+
+func TestReaderBufferedDrainOversizeKeepsNextLine(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eve.json")
+	line := []byte(`{"event_type":"stats"}` + "\n")
+	input := append(bytes.Repeat([]byte{'x'}, 9000), '\n')
+	input = append(input, line...)
+	if err := os.WriteFile(path, input, 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	reader := NewReader(path, inspection.SourcePosition{}, nil)
+	reader.LineBytes = 8192
+	sink := &collectingSink{}
+	var offset int64
+	if _, err := reader.consumeAvailable(file, "a", &offset, int64(len(input)), sink); err != nil ||
+		sink.Len() != 1 || reader.oversize.Load() != 1 || offset != int64(len(input)) {
+		t.Fatalf("oversize recovery lost next line: offset=%d rows=%d error=%v", offset, sink.Len(), err)
+	}
+	if data, err := json.Marshal(sink.Items()[0]); err != nil || !json.Valid(data) {
+		t.Fatalf("reader exposed overwritten buffer data: %s %v", data, err)
+	}
+}
 
 type collectingSink struct {
 	mu    sync.Mutex

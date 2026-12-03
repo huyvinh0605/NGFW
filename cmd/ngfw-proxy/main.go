@@ -10,6 +10,7 @@ import (
 
 	"github.com/kltngfw/ngfw/internal/gateipc"
 	"github.com/kltngfw/ngfw/internal/inspection"
+	"github.com/kltngfw/ngfw/internal/inspection/gatemetrics"
 	"github.com/kltngfw/ngfw/internal/proxy"
 )
 
@@ -24,6 +25,12 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if path := os.Getenv("NGFW_PROXY_METRICS_PATH"); path != "" {
+		if err := gatemetrics.Export(ctx, path); err != nil {
+			logger.Error("invalid metrics path", "error", err)
+			os.Exit(1)
+		}
+	}
 	client := gateipc.NewClient(envOr("NGFW_REQUEST_GATE_SOCKET", gateipc.DefaultSocketPath))
 	builder := proxy.RuntimeBuilder{
 		Client:             client,

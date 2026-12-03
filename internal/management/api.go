@@ -1309,7 +1309,7 @@ func (a *API) statsSnapshot() map[string]any {
 		if err != nil {
 			return map[string]any{"status": "unavailable", "error": err.Error(), "timestamp": time.Now().UTC()}
 		}
-		return map[string]any{"active_sessions": stats.ActiveSessions, "created": stats.Created, "closed": stats.Closed, "invalidated": stats.Invalidated, "tracking_drops": stats.TrackingDrops, "capacity_drops": stats.CapacityDrops, "event_queue_dropped": stats.EventDrops, "resyncs": stats.Resyncs, "timestamp": time.Now().UTC()}
+		return map[string]any{"m2": stats.M2, "active_sessions": stats.ActiveSessions, "created": stats.Created, "closed": stats.Closed, "invalidated": stats.Invalidated, "tracking_drops": stats.TrackingDrops, "capacity_drops": stats.CapacityDrops, "event_queue_dropped": stats.EventDrops, "resyncs": stats.Resyncs, "timestamp": time.Now().UTC()}
 	}
 	sessions := a.Engine.ListSessions()
 	apps := map[string]int{}

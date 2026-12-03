@@ -515,9 +515,9 @@ func (c *Controller) FinalizeActivation(ctx context.Context, expected domain.Con
 	return nil
 }
 
-func compileRollbackBundle(value domain.Config, options M2CompileOptions, generation uint64, useM3 bool) (RulesetBundle, error) {
-	if useM3 || domain.UsesM3(value) {
-		_, _, bundle, err := CompileM3(value, generation, options)
+func compileRollbackBundle(value domain.Config, options M2CompileOptions, generation uint64, schema int) (RulesetBundle, error) {
+	if domain.UsesM3(value) {
+		_, _, bundle, err := compileM3ForSchema(value, generation, options, schema)
 		return bundle, err
 	}
 	m2, err := CompileM2Ruleset(value, options)
@@ -525,7 +525,7 @@ func compileRollbackBundle(value domain.Config, options M2CompileOptions, genera
 		return RulesetBundle{}, err
 	}
 	runtime, policy := splitRuntimeTable(m2)
-	empty, _ := RenderInspectionRules(InspectionPlan{}, value)
+	empty, _ := renderInspectionRules(InspectionPlan{}, value, schema <= repairedActivationSnapshotSchema)
 	return RulesetBundle{RuntimeSchema: runtime, InspectionSchema: InspectionSchemaScript(), PolicyTransaction: policy + "\n" + empty}, nil
 }
 

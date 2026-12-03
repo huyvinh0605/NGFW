@@ -82,6 +82,27 @@ func TestGuardRenewalRefreshesTimeoutInOneNftTransaction(t *testing.T) {
 		t.Fatalf("renewal was not an atomic delete+add batch: %#v", fake.scripts)
 	}
 }
+
+func TestReinstallIntentRefreshesAnOwnedGuardAndRejectsFailedRenewal(t *testing.T) {
+	fake := &fakeInspectionNft{contains: true}
+	manager := NewInspectionGuardManager(fake, 10)
+	intent := domain.InspectionIntent{Kind: domain.IntentInstallAppGuard, Identity: guardIdentity(), RequestedAction: domain.DecisionDrop}
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err := manager.ExecuteInspectionIntent(context.Background(), intent)
+		if err != nil || result.Status != domain.EnforcementApplied || result.ObservedAt == nil {
+			t.Fatalf("install %d failed: %+v %v", attempt, result, err)
+		}
+	}
+	if len(fake.scripts) != 2 || !strings.HasPrefix(fake.scripts[1], "delete element") ||
+		!strings.Contains(fake.scripts[1], "timeout 60s") {
+		t.Fatalf("reinstallation did not refresh the existing lease: %v", fake.scripts)
+	}
+	fake.applyErr = errors.New("nft mutation rejected")
+	result, err := manager.ExecuteInspectionIntent(context.Background(), intent)
+	if err == nil || result.Status == domain.EnforcementApplied || result.ObservedAt != nil {
+		t.Fatalf("old readback was mistaken for a fresh lease: %+v %v", result, err)
+	}
+}
 func TestLeaseUsesTimeoutAndCanBeStopped(t *testing.T) {
 	fake := &fakeInspectionNft{}
 	if err := RenewIPSLease(context.Background(), fake, 3*time.Second); err != nil {

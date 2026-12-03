@@ -127,10 +127,10 @@ export function requestPage(value: unknown) {
       application: text(context.scheme) === "https" ? "HTTPS" : text(context.scheme) === "http" ? "HTTP" : undefined,
       evidence: text(decision.reason_code), signature_id: alerts.map(a => text(a.signature_id)).filter(Boolean).join(", ") || undefined,
       request: { id: text(context.request_id), connection_id: text(context.connection_id), method: text(context.method), scheme: text(context.scheme), path,
-        coverage: text(inspection.coverage) || text(decision.coverage) || "UNAVAILABLE", completed: inspection.completed === true,
+        coverage: text(decision.coverage) || text(inspection.coverage) || "UNAVAILABLE", completed: inspection.completed === true,
         error_code: text(inspection.error_code), reason_code: text(decision.reason_code), http_status: Number(decision.http_status) || undefined,
         tls_action: text(connection.tls_action) || undefined, expires_at: text(item.expires_at) || undefined,
-        ruleset_id: text(inspection.ruleset_id) || undefined, alerts, alert_count: Number(item.alert_count) || alerts.length,
+        ruleset_id: text(inspection.ruleset_id) || undefined, ruleset_hash: text(inspection.ruleset_hash) || undefined, ordinal: Number(context.request_ordinal) || undefined, generation: Number(decision.config_generation) || undefined, alerts, alert_count: Number(item.alert_count) || alerts.length,
         path_truncated: item.path_truncated === true, alerts_truncated: item.alerts_truncated === true,
         forward: forward ? { http_status: Number(forward.http_status) || undefined, reason_code: text(forward.reason_code), observed_at: text(forward.observed_at) } : undefined },
     }];

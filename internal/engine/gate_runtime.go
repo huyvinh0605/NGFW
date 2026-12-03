@@ -149,6 +149,12 @@ func (service *GateService) SyncProxy(ctx context.Context, beat domain.RequestGa
 	if len(beat.Artifacts.RulesetID) > 128 || len(beat.Artifacts.RulesetHash) > 64 || len(beat.Artifacts.WorkerConfigHash) > 64 || len(beat.Artifacts.CAFingerprint) > 64 || len(beat.Artifacts.InboundTLSFingerprint) > 64 || (beat.PreparationID != "" && !domain.ValidGateInstanceID(beat.PreparationID)) {
 		return domain.RequestGateRuntime{}, &gateipc.ProtocolError{Code: gateipc.CodeMalformed}
 	}
+	if beat.HeldHTTPBytes < 0 || beat.HeldHTTPBytes > 1<<30 || beat.PeakHeldHTTPBytes < beat.HeldHTTPBytes || beat.PeakHeldHTTPBytes > 1<<30 {
+		return domain.RequestGateRuntime{}, &gateipc.ProtocolError{Code: gateipc.CodeMalformed}
+	}
+	if beat.WorkersIdle < 0 || beat.WorkersBusy < 0 || beat.WorkersRecovering < 0 || beat.WorkersIdle+beat.WorkersBusy > beat.WorkersReady || beat.WorkersRecovering > 4 || beat.PCAPBytes < 0 || beat.PCAPBytes > 32<<20 || beat.BuilderBytes < 0 || beat.BuilderBytes > 32<<20 || beat.PeakPCAPBytes < beat.PCAPBytes || beat.PeakPCAPBytes > 32<<20 || beat.PeakBuilderBytes < beat.BuilderBytes || beat.PeakBuilderBytes > 32<<20 {
+		return domain.RequestGateRuntime{}, &gateipc.ProtocolError{Code: gateipc.CodeMalformed}
+	}
 	if !domain.ValidGateInstanceID(beat.ProxyInstanceID) || beat.Sequence == 0 || len(beat.Counters) > 32 || !domain.ValidGateFailureCode(beat.FailureCode) || beat.WorkersReady < 0 || beat.WorkersReady > 4 || beat.QueueDepth < 0 || beat.QueueDepth > 1024 || beat.ActiveConnections < 0 || beat.ActiveConnections > 50000 || beat.ActiveRequests < 0 || beat.ActiveRequests > 1024 {
 		return domain.RequestGateRuntime{}, &gateipc.ProtocolError{Code: gateipc.CodeMalformed}
 	}

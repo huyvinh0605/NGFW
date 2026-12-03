@@ -64,7 +64,12 @@ func ReduceInspection(current domain.RuntimeSession, selection connectivity.Insp
 			next.LastEventID = threat.EventID
 			next.MaxSeverity = maxThreatSeverity(next.MaxSeverity, threat.Severity)
 			next.LatestVerdict = threat.Verdict
-			if next.Enforcement.Mechanism != domain.EnforcementNFTSessionGuard || (next.Enforcement.Status != domain.EnforcementPending && next.Enforcement.Status != domain.EnforcementApplied) {
+			// Keep ownership of an unconfirmed guard, including a failed
+			// removal. Packet evidence has its own ThreatEvent; replacing the
+			// session operation here would discard its scheduled cleanup retry.
+			ownsGuard := next.Enforcement.Mechanism == domain.EnforcementNFTSessionGuard &&
+				(next.Enforcement.RequestedAction != domain.DecisionAllow || next.Enforcement.Status != domain.EnforcementApplied)
+			if !ownsGuard {
 				next.Enforcement = threat.Enforcement
 			}
 		}
@@ -177,10 +182,7 @@ func ThreatFromObservation(obs inspection.Observation, session domain.RuntimeSes
 }
 
 func strongApplication(app domain.ApplicationIdentity) bool {
-	if app.Conflicted || app.Source == domain.ApplicationSourcePortHeuristic {
-		return false
-	}
-	return app.Confidence == domain.ApplicationConfidenceHigh || app.Confidence == domain.ApplicationConfidenceVerified
+	return app.HasStrongEvidence()
 }
 func mapSuricataSeverity(raw *int) domain.Severity {
 	if raw == nil {

@@ -12,7 +12,10 @@ import (
 	"github.com/kltngfw/ngfw/internal/domain"
 )
 
-const ActivationSnapshotSchema = 3
+const (
+	ActivationSnapshotSchema         = 4
+	repairedActivationSnapshotSchema = 3
+)
 
 // ActivationSnapshot is the immutable compiler input and output identity for
 // one Linux dataplane generation.  Keeping the previous snapshot in the
@@ -36,15 +39,15 @@ type ActivationSnapshot struct {
 // before any kernel mutation.  It is valid for an inspection-OFF target too;
 // the resulting empty inspection chain is what removes a previous M3 selector.
 func PrepareM3Activation(value domain.Config, generation uint64, options M2CompileOptions) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
-	return prepareActivation(value, generation, options, false)
+	return prepareActivation(value, generation, options, false, ActivationSnapshotSchema)
 }
 
 // PrepareNetworkServicesActivation is an explicit coordinator-only compiler
 // entry point. Public/legacy activation remains gated until T08 assembly.
 func PrepareNetworkServicesActivation(value domain.Config, generation uint64, options M2CompileOptions) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
-	return prepareActivation(value, generation, options, true)
+	return prepareActivation(value, generation, options, true, ActivationSnapshotSchema)
 }
-func prepareActivation(value domain.Config, generation uint64, options M2CompileOptions, networkServices bool) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
+func prepareActivation(value domain.Config, generation uint64, options M2CompileOptions, networkServices bool, schema int) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
 	program, err := connectivity.CompileForCapabilities(value, generation, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: networkServices})
 	if err != nil {
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
@@ -60,9 +63,9 @@ func prepareActivation(value domain.Config, generation uint64, options M2Compile
 	usesM3 := domain.UsesM3(value)
 	var bundle RulesetBundle
 	if usesM3 {
-		bundle, err = CompileM3Bundle(value, options, plan)
+		bundle, err = compileM3BundleForSchema(value, options, plan, schema)
 	} else {
-		bundle, err = compileRollbackBundle(value, options, generation, false)
+		bundle, err = compileRollbackBundle(value, options, generation, schema)
 	}
 	if err != nil {
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
@@ -72,7 +75,7 @@ func prepareActivation(value domain.Config, generation uint64, options M2Compile
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
 	}
 	snapshot := ActivationSnapshot{
-		Schema:         ActivationSnapshotSchema,
+		Schema:         schema,
 		Config:         configCopy,
 		Generation:     generation,
 		M2Options:      options.Clone(),
@@ -103,7 +106,9 @@ func prepareActivation(value domain.Config, generation uint64, options M2Compile
 // exact static bundle represented by the snapshot.  A corrupt/stale journal is
 // rejected before network or nftables state is touched.
 func CompileActivationSnapshot(snapshot ActivationSnapshot) (RulesetBundle, error) {
-	if snapshot.Schema != ActivationSnapshotSchema && snapshot.Schema != 1 && snapshot.Schema != 2 {
+	switch snapshot.Schema {
+	case 1, 2, repairedActivationSnapshotSchema, ActivationSnapshotSchema:
+	default:
 		return RulesetBundle{}, fmt.Errorf("unsupported activation snapshot schema %d", snapshot.Schema)
 	}
 	expectedArtifact, err := activationArtifactHash(snapshot)
@@ -115,9 +120,9 @@ func CompileActivationSnapshot(snapshot ActivationSnapshot) (RulesetBundle, erro
 	}
 	var bundle RulesetBundle
 	if snapshot.UsesM3 {
-		bundle, err = CompileM3Bundle(snapshot.Config, snapshot.M2Options, snapshot.InspectionPlan)
+		bundle, err = compileM3BundleForSchema(snapshot.Config, snapshot.M2Options, snapshot.InspectionPlan, snapshot.Schema)
 	} else {
-		bundle, err = compileRollbackBundle(snapshot.Config, snapshot.M2Options, snapshot.Generation, false)
+		bundle, err = compileRollbackBundle(snapshot.Config, snapshot.M2Options, snapshot.Generation, snapshot.Schema)
 	}
 	if err != nil {
 		return RulesetBundle{}, err
@@ -140,7 +145,7 @@ func CompileActivationSnapshot(snapshot ActivationSnapshot) (RulesetBundle, erro
 	} else if domain.UsesM4(snapshot.Config) {
 		return RulesetBundle{}, errors.New("legacy activation snapshot cannot enable M4")
 	}
-	if snapshot.Schema < 3 {
+	if snapshot.Schema < repairedActivationSnapshotSchema {
 		bundle.InspectionSchema = legacyInspectionSchemaScript()
 		bundle.PolicyTransaction = strings.ReplaceAll(bundle.PolicyTransaction,
 			"meta l4proto { tcp, udp } ct id vmap @app_denied_v4\n",
@@ -163,10 +168,11 @@ func upgradeActivationSnapshot(snapshot ActivationSnapshot) (ActivationSnapshot,
 	if _, err := CompileActivationSnapshot(snapshot); err != nil {
 		return ActivationSnapshot{}, err
 	}
-	if snapshot.Schema == ActivationSnapshotSchema {
+	if snapshot.Schema >= repairedActivationSnapshotSchema {
 		return cloneActivationSnapshot(snapshot), nil
 	}
-	next, _, _, err := PrepareM3Activation(snapshot.Config, snapshot.Generation, snapshot.M2Options)
+	next, _, _, err := prepareActivation(snapshot.Config, snapshot.Generation, snapshot.M2Options,
+		domain.UsesNetworkServices(snapshot.Config), repairedActivationSnapshotSchema)
 	if err != nil {
 		return ActivationSnapshot{}, err
 	}

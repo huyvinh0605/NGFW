@@ -27,6 +27,13 @@ export class APIError extends Error {
   }
 }
 
+type UnauthorizedListener = (token: string) => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+export function subscribeUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => { unauthorizedListeners.delete(listener); };
+}
+
 const TOKEN_KEY = "ngfw.console.token";
 export const DEFAULT_READ_TIMEOUT_MS = 8_000;
 export const DEFAULT_WRITE_TIMEOUT_MS = 95_000;
@@ -114,6 +121,9 @@ export async function api<T>(path: string, init: RequestInit = {}, token = store
     throw new APIError(response.status, "INVALID_RESPONSE", "API returned an invalid response");
   }
 
+  if (response.status === 401 && token && !path.startsWith("/api/v1/auth/")) {
+    for (const listener of unauthorizedListeners) listener(token);
+  }
   if (!response.ok || !payload?.success) {
     throw new APIError(
       response.status,

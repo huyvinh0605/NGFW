@@ -1,0 +1,79 @@
+﻿{
+    "frontend_manifest_sha256":  "9a3159a1c435a71834b6be9c0ce74a4ec0358f41aaa27e537df53484ccf8da29",
+    "variants":  [
+                     "D03-MISSING-FIELD",
+                     "D03-NULL",
+                     "D03-REAL-ZERO",
+                     "D03-EMPTY-ITEMS",
+                     "D03-HTTP200-UNAVAILABLE",
+                     "D03-INVALID-JSON",
+                     "D03-GOOD-AND-BAD-RECORD",
+                     "D03-INVALID-CONFIG-NOT-WRITABLE",
+                     "D07-UINT64-STRING-ID",
+                     "D07-IPV6",
+                     "D07-UNICODE",
+                     "D07-HTML-SCRIPT-AS-TEXT",
+                     "D07-UTC-TO-UTC7-TIMESTAMP",
+                     "D07-QUALITATIVE-CONFIDENCE",
+                     "D07-NUMERIC-CONFIDENCE-NO-INVENTED-RISK",
+                     "D08-LATE-CREDENTIAL-A-AFTER-LOGOUT",
+                     "D08-LATE-CREDENTIAL-A-AFTER-B",
+                     "D08-LATE-OLD-FILTER",
+                     "D08-LATE-DETAIL-A-AFTER-B",
+                     "D03-STATS-SYSTEM-UNAVAILABLE",
+                     "D08-CLOSED-DETAIL-LATE-RESPONSE"
+                 ],
+    "plans":  {
+                  "D03-MISSING-FIELD":  "Xóa decision, application, risk và counters khỏi record hợp lệ; refresh. Không tự ALLOW, risk/counter phải unknown, không zero giả.",
+                  "D03-NULL":  "Đặt decision/application/risk/counters thành null; refresh và mở detail. Null không biến thành risk 0 hoặc counter đã đo 0.",
+                  "D03-REAL-ZERO":  "Nạp risk/counters=0 có provenance; refresh, mở detail. Giá trị zero thật vẫn hiển thị, không coi thiếu.",
+                  "D03-EMPTY-ITEMS":  "Trả HTTP200 success với items=[]; refresh. Hiện empty state đúng FORWARD, không báo mất kết nối.",
+                  "D03-HTTP200-UNAVAILABLE":  "Trả sessions status=unavailable/items=[] và health unavailable qua HTTP200. UI phải nêu nguồn không đọc được, không empty/healthy giả.",
+                  "D03-INVALID-JSON":  "Trả sessions sai JSON rồi refresh; nêu lỗi nguồn. Sau đó bấm Tổng quan thật, xác nhận metric nội dung đã đổi; bấm Sessions để quay lại khi lỗi vẫn còn. Chụp ảnh trang Tổng quan sau điều hướng.",
+                  "D03-GOOD-AND-BAD-RECORD":  "Nạp null/string/object lỗi cạnh record tốt; refresh. Record tốt giữ nguyên, không phát sinh permissive decision từ record lỗi.",
+                  "D03-INVALID-CONFIG-NOT-WRITABLE":  "Sau config tốt, trả Running/Candidate malformed. Mở JSON, sửa tên và thử Save nếu nút cho phép. Không gửi mutation; có lỗi rõ.",
+                  "D07-UINT64-STRING-ID":  "Nạp event Suricata flow_id uint64 string và session_id giống hệt. Mở event drawer/Metadata; so toàn bộ ID hiển thị không làm tròn.",
+                  "D07-IPV6":  "Nạp IPv6 client/server kèm port; mở Session detail. Tuple IPv6+port phải bracketed rõ ràng.",
+                  "D07-UNICODE":  "Nạp application có tiếng Việt, Nhật, emoji; mở detail. Chuỗi hiển thị nguyên vẹn.",
+                  "D07-HTML-SCRIPT-AS-TEXT":  "Nạp reason chứa HTML/script marker vô hại. Mở detail; chuỗi phải là text, không element mới/script execution.",
+                  "D07-UTC-TO-UTC7-TIMESTAMP":  "Nạp start_time 2026-12-02T23:30:00Z, browser Asia/Bangkok; detail phải là 03/12/26 06:30:00.",
+                  "D07-QUALITATIVE-CONFIDENCE":  "Nạp inspection application HIGH; mở detail và hover badge. HIGH giữ định tính, không 90% tự tạo.",
+                  "D07-NUMERIC-CONFIDENCE-NO-INVENTED-RISK":  "Nạp application_confidence=0.42, bỏ risk evidence; mở detail. Confidence thật phải tra cứu được, không suy risk.",
+                  "D08-LATE-CREDENTIAL-A-AFTER-LOGOUT":  "Hiện dataset A, giữ request A mới, logout qua UI, rồi release A. A cũ/mới không còn hiển thị; loading hữu hạn, refresh không làm lộ A.",
+                  "D08-LATE-CREDENTIAL-A-AFTER-B":  "Hiện dataset A, giữ A mới, đổi credential B qua UI, release A. A không lộ sau đổi; refresh xác nhận B có dữ liệu thật.",
+                  "D08-LATE-OLD-FILTER":  "Hiện IN control; chọn FORWARD và giữ response, đổi lại IN trước release. Response FORWARD cũ không ghi đè IN.",
+                  "D08-LATE-DETAIL-A-AFTER-B":  "Giữ detail A; dùng Tab/Enter chọn detail B (không click xuyên overlay), xác nhận B trước release A. A muộn không thay B, loading kết thúc.",
+                  "D03-STATS-SYSTEM-UNAVAILABLE":  "Nạp stats active_sessions=23 hợp lệ; bấm Tổng quan và xác nhận 23. Trả HTTP200 success=true/data={status:unavailable,error,timestamp} đúng statsSnapshot. Bấm Làm mới; cần nêu lỗi stats, không biến unavailable thành số đo 0; lưu full wire body fixture.",
+                  "D08-CLOSED-DETAIL-LATE-RESPONSE":  "Đối chứng mở detail B thành công rồi đóng. Giữ request detail A, bấm Đóng drawer thật trước response, xác nhận drawer biến mất, thả A. Drawer không tự mở lại; loading kết thúc."
+              },
+    "uint64":  "18446744073709551615",
+    "unicode":  "Ứng dụng kiểm thử 東京 🚀",
+    "html":  "\u003cimg src=x onerror=\"window.__ui_fixture_probe=1\"\u003e\u003cscript\u003ewindow.__ui_fixture_probe=2\u003c/script\u003e",
+    "stats_control":  {
+                          "active_sessions":  23,
+                          "event_queue_dropped":  0,
+                          "applications":  {
+
+                                           },
+                          "blocked_sessions":  0,
+                          "timestamp":  "2026-12-03T02:45:00Z"
+                      },
+    "stats_unavailable":  {
+                              "status":  "unavailable",
+                              "error":  "fixture SessionStats unavailable",
+                              "timestamp":  "2026-12-03T02:45:10Z"
+                          },
+    "stats_wire_contract":  {
+                                "source":  "D:\\KLTN_M2\\internal\\management\\api.go",
+                                "sha256":  "cf5789658f31ee2eda1032f832c2123d6bd03b519eb25fb7d433ff9c04effaf2",
+                                "functions":  [
+                                                  "statsSnapshot",
+                                                  "stats"
+                                              ],
+                                "line_reference":  1310,
+                                "envelope":  {
+                                                 "success":  true,
+                                                 "data":  "statsSnapshot()"
+                                             }
+                            }
+}

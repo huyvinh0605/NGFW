@@ -265,6 +265,15 @@ type RequestGateHealth struct {
 	HTTPSListenerReady bool              `json:"https_listener_ready"`
 	CALoaded           bool              `json:"ca_loaded"`
 	WorkersReady       int               `json:"workers_ready"`
+	WorkersIdle        int               `json:"workers_idle,omitempty"`
+	WorkersBusy        int               `json:"workers_busy,omitempty"`
+	WorkersRecovering  int               `json:"workers_recovering,omitempty"`
+	HeldHTTPBytes      int               `json:"held_http_bytes,omitempty"`
+	PeakHeldHTTPBytes  int               `json:"peak_held_http_bytes,omitempty"`
+	PCAPBytes          int               `json:"pcap_bytes,omitempty"`
+	BuilderBytes       int               `json:"builder_bytes,omitempty"`
+	PeakPCAPBytes      int               `json:"peak_pcap_bytes,omitempty"`
+	PeakBuilderBytes   int               `json:"peak_builder_bytes,omitempty"`
 	WorkersTotal       int               `json:"workers_total"`
 	QueueDepth         int               `json:"queue_depth"`
 	ActiveConnections  int               `json:"active_connections"`

@@ -157,19 +157,21 @@ func ParseLineWithLimit(line []byte, source inspection.SourcePosition, maxNormal
 	if maxNormalizedBytes > 16<<10 {
 		maxNormalizedBytes = 16 << 10
 	}
-	if size, _ := json.Marshal(obs); len(size) > maxNormalizedBytes {
-		obs.Truncated = true
-		obs.Protocol = truncateProtocol(obs.Protocol)
-		obs.App.RawName = truncate(obs.App.RawName, MaxMetadataString)
-		obs.MissingEvidence = append(obs.MissingEvidence, "normalized_event_truncated")
+	if encoded, _ := json.Marshal(obs); len(encoded) <= maxNormalizedBytes {
+		return obs, nil
 	}
-	if size, _ := json.Marshal(obs); len(size) > maxNormalizedBytes {
-		obs.Protocol = nil
-		obs.App.RawName = ""
-		if obs.Alert != nil {
-			obs.Alert.Signature = truncate(obs.Alert.Signature, 256)
-			obs.Alert.Category = truncate(obs.Alert.Category, 256)
-		}
+	obs.Truncated = true
+	obs.Protocol = truncateProtocol(obs.Protocol)
+	obs.App.RawName = truncate(obs.App.RawName, MaxMetadataString)
+	obs.MissingEvidence = append(obs.MissingEvidence, "normalized_event_truncated")
+	if encoded, _ := json.Marshal(obs); len(encoded) <= maxNormalizedBytes {
+		return obs, nil
+	}
+	obs.Protocol = nil
+	obs.App.RawName = ""
+	if obs.Alert != nil {
+		obs.Alert.Signature = truncate(obs.Alert.Signature, 256)
+		obs.Alert.Category = truncate(obs.Alert.Category, 256)
 	}
 	if size, _ := json.Marshal(obs); len(size) > maxNormalizedBytes {
 		return inspection.Observation{}, fmt.Errorf("%w: normalized observation exceeds %d bytes", inspection.ErrEVETooLarge, maxNormalizedBytes)

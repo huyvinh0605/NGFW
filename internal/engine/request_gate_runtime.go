@@ -48,6 +48,10 @@ func (s *RuntimeServiceAdapter) RequestGateHealth(ctx context.Context) (domain.R
 			health.HTTPListenerReady, health.HTTPSListenerReady = beat.HTTPListenerReady, beat.HTTPSListenerReady
 			health.CALoaded = beat.CALoaded
 			health.WorkersReady, health.QueueDepth = beat.WorkersReady, beat.QueueDepth
+			health.WorkersIdle, health.WorkersBusy, health.WorkersRecovering = beat.WorkersIdle, beat.WorkersBusy, beat.WorkersRecovering
+			health.PCAPBytes, health.BuilderBytes = beat.PCAPBytes, beat.BuilderBytes
+			health.HeldHTTPBytes, health.PeakHeldHTTPBytes = beat.HeldHTTPBytes, beat.PeakHeldHTTPBytes
+			health.PeakPCAPBytes, health.PeakBuilderBytes = beat.PeakPCAPBytes, beat.PeakBuilderBytes
 			health.ActiveConnections, health.ActiveRequests = beat.ActiveConnections, beat.ActiveRequests
 			health.Status = "degraded"
 			if beat.HTTPListenerReady && beat.HTTPSListenerReady && beat.WorkersReady == health.WorkersTotal && (!gateRequiresCA(running) || beat.CALoaded) && beat.FailureCode == "" {

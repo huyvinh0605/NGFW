@@ -1,6 +1,9 @@
 package dataplane
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,5 +75,42 @@ func TestM2CompilerDefaultAllowUsesExplicitFallback(t *testing.T) {
 	}
 	if strings.Contains(ruleset, "chain forward { type filter hook forward priority 0; policy accept;") {
 		t.Fatal("base chain policy accept bypass remains")
+	}
+}
+
+func TestM2MarkSetLabFixtures(t *testing.T) {
+	for _, size := range []int{4, 16, 32, 63} {
+		options := M2CompileOptions{Epoch: 4, ZoneSlots: map[string]uint8{}, CacheEnabled: true}
+		for i := 1; i <= size; i++ {
+			options.ZoneSlots[fmt.Sprintf("zone%d", i)] = uint8(i)
+		}
+		options.ZoneSlots["lan"], options.ZoneSlots["wan"] = 1, 2
+		delete(options.ZoneSlots, "zone1")
+		delete(options.ZoneSlots, "zone2")
+		config := baseM1Config()
+		config.Policies = []domain.SecurityPolicy{{
+			ID: "ab-allow", Enabled: true, Action: domain.DecisionAllow, Scope: "SESSION",
+			SourceZones: []string{"lan"}, DestinationZones: []string{"wan"}, Services: []string{"tcp:18080"},
+		}}
+		a, err := CompileM2Ruleset(config, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := compileM2Ruleset(config, options, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(a, "ct state established ct mark & 0xffffff00 ==") != size*size ||
+			strings.Count(b, "ct state established ct mark & 0xffffff00 @m2_cache_marks accept") != 1 {
+			t.Fatalf("unexpected cache rule count for %d slots", size)
+		}
+		if dir := os.Getenv("NGFW_M2_AB_OUTPUT"); dir != "" {
+			for variant, rules := range map[string]string{"A": a, "B": b} {
+				path := filepath.Join(dir, fmt.Sprintf("m2-%d-%s.nft", size, variant))
+				if err := os.WriteFile(path, []byte("add table inet ngfw\n"+rules), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 }

@@ -1,4 +1,6 @@
+import { editableConfig, configEditPayload } from "../src/editableConfig.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -80,7 +82,7 @@ test("an unrecognized policy action is never rewritten as ALLOW", () => {
 });
 
 test("JSON editor save retains hidden fields while editing only a policy name", async () => {
-  const { normalized } = exportConfig();
+  const { source, normalized } = exportConfig();
   let saved: NGFWConfig | undefined;
   let view!: ReactTestRenderer;
   await act(async () => { view = create(<ConfigurationPage config={normalized} onBack={() => undefined} onSave={async c => { saved = c; return true; }} onValidate={async () => true} onCommit={async () => true} onRollback={async () => true}/>); });
@@ -93,7 +95,7 @@ test("JSON editor save retains hidden fields while editing only a policy name", 
     assert.ok(save);
     await act(async () => { await save.props.onClick(); });
     assert.ok(saved);
-    assert.deepEqual(JSON.parse(JSON.stringify(saved)), JSON.parse(JSON.stringify({ ...normalized.candidate, policies: [{ ...normalized.candidate.policies[0], name: "Edited web" }] })));
+    assert.deepEqual(JSON.parse(JSON.stringify(saved)), JSON.parse(JSON.stringify({ ...source, policies: [{ ...source.policies[0], name: "Edited web" }] })));
   } finally { view.unmount(); }
 });
 
@@ -150,4 +152,65 @@ test("editing or toggling a policy and editing a profile preserve backend array 
     assert.deepEqual(savedProfiles.map(p => p.id), ["other", "profile"]);
     assert.deepEqual(savedProfiles[1], { ...profile, name: "Profile new name" });
   } finally { view.unmount(); }
+});
+
+
+test("qualified multi-record config retains exact wire shape before a name-only edit", () => {
+  const source = JSON.parse(readFileSync(new URL("../../tests/integration/ui_live/d01_seed.json", import.meta.url), "utf8"));
+  const before = structuredClone(source);
+  const normalized = normalizeConfigExport({ running: source, candidate: source, version: { version: 220 } });
+  assert.ok(normalized);
+  // Compare to the HTTP wire object, not another normalized object. Optional
+  // address selectors must stay absent in both the edited and untouched rule.
+  assert.deepEqual(JSON.parse(JSON.stringify(normalized.candidate)), before);
+  normalized.candidate.policies[0].name = "Changed name only";
+  const expected = structuredClone(before);
+  expected.policies[0].name = "Changed name only";
+  assert.deepEqual(JSON.parse(JSON.stringify(normalized.candidate)), expected);
+  assert.deepEqual(JSON.parse(JSON.stringify(normalized.running)), before);
+  assert.deepEqual(source, before);
+});
+
+test("explicit address selectors retain values, ordering and an explicit empty list", () => {
+  const source = JSON.parse(readFileSync(new URL("../../tests/integration/ui_live/d01_seed.json", import.meta.url), "utf8"));
+  source.policies[0].source_addresses = ["10.10.0.7", "10.10.0.0/24"];
+  source.policies[0].destination_addresses = [];
+  const before = structuredClone(source);
+  const normalized = normalizeConfigExport({ running: source, candidate: source });
+  assert.ok(normalized);
+  assert.deepEqual(JSON.parse(JSON.stringify(normalized.candidate)), before);
+  normalized.candidate.policies[0].source_addresses!.push("10.10.0.8");
+  assert.deepEqual(source, before);
+  assert.deepEqual(normalized.running.policies[0].source_addresses, before.policies[0].source_addresses);
+});
+
+test("LIVE wire shapes survive a name-only form edit: null collections, absent selectors and empty strings", () => {
+  const source: any = wireConfig();
+  source.routes = null;
+  source.interfaces[0].ipv6_addresses = null;
+  source.interfaces[0].mac_address = "";
+  source.interfaces[0].link_state = "";
+  source.nat_rules[0].source_network = "";
+  delete source.policies[0].applications;
+  const config = normalizeConfigExport({ running: source, candidate: source })!;
+  assert.deepEqual(editableConfig(config.candidate), source);
+  const edited = { ...config.candidate, policies: config.candidate.policies.map(p => ({ ...p, name: "Renamed" })) };
+  const expected = structuredClone(source); expected.policies[0].name = "Renamed";
+  assert.deepEqual(configEditPayload(config.candidate, edited), expected);
+  assert.deepEqual(editableConfig(config.running), source);
+  const wire = editableConfig(config.candidate); wire.policies[0].name = "Independent clone";
+  assert.deepEqual(editableConfig(config.candidate), source);
+});
+
+test("wire-preserving form edits follow stable IDs on reorder/delete/insert and keep explicit changes", () => {
+  const source: any = wireConfig(); delete source.policies[0].applications;
+  source.policies.push({ ...structuredClone(source.policies[0]), id: "second", applications: ["http"] });
+  const config = normalizeConfigExport({ running: source, candidate: source })!;
+  const [first, second] = config.candidate.policies;
+  const edited = { ...config.candidate, policies: [{ ...second, name: "Second renamed" }, { ...first, action: "DROP" }, { ...first, id: "new", name: "New" }] };
+  const payload: any = configEditPayload(config.candidate, edited);
+  assert.equal(payload.policies[0].id, "second"); assert.deepEqual(payload.policies[0].applications, ["http"]);
+  assert.equal(payload.policies[1].action, "DROP"); assert.equal(Object.hasOwn(payload.policies[1], "applications"), false);
+  assert.equal(payload.policies[2].id, "new");
+  assert.equal(configEditPayload(config.candidate, { ...edited, policies: [edited.policies[0]] }).policies.length, 1);
 });

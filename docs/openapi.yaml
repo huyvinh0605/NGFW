@@ -214,7 +214,67 @@ paths:
       security: [{bearerAuth: []}]
       responses: {'201': {description: Temporary block created}}
   /stats/system:
-    get: {responses: {'200': {description: System and queue counters}}}
+    get:
+      responses:
+        '200':
+          description: System and queue counters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      m2:
+                        type: object
+                        nullable: true
+                        properties:
+                          conntrack:
+                            type: object
+                            properties:
+                              count: {type: integer, format: int64}
+                              max: {type: integer, format: int64}
+                              insert_failed: {type: integer, format: int64}
+                              drop: {type: integer, format: int64}
+                              early_drop: {type: integer, format: int64}
+                              sampled_at: {type: string, format: date-time}
+                              status: {type: string, enum: [available, stale, unavailable]}
+                          ingest:
+                            type: object
+                            properties:
+                              netlink_loss: {type: integer, format: int64}
+                              queue_rejected: {type: integer, format: int64}
+                              ring_overwritten: {type: integer, format: int64}
+                              queue_depth: {type: integer}
+                              queue_high_water: {type: integer, format: int64}
+                          resync:
+                            type: object
+                            properties:
+                              status: {type: string, enum: [initializing, running, complete, incomplete]}
+                              failure: {type: string}
+                              reason: {type: string}
+                              started_at: {type: string, format: date-time}
+                              last_complete: {type: string, format: date-time}
+                              records: {type: integer}
+                              bytes: {type: integer, format: int64}
+                              duration_ms: {type: integer, format: int64}
+                              pending: {type: integer}
+                              oldest_seconds: {type: integer, format: int64}
+                          store:
+                            type: object
+                            properties:
+                              active: {type: integer, format: int64}
+                              capacity: {type: integer}
+                              rejected: {type: integer, format: int64}
+                          counter_refresh:
+                            type: object
+                            properties:
+                              pending: {type: integer}
+                              merged: {type: integer, format: int64}
+                              completed: {type: integer, format: int64}
+                              timeout: {type: integer, format: int64}
+                              skipped: {type: integer, format: int64}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
@@ -285,7 +345,11 @@ components:
         effective_decision: {type: string, enum: [ALLOW, DROP, REJECT]}
         revoked: {type: boolean}
         revision: {type: integer, format: int64}
-        quality: {type: object}
+        quality:
+          type: object
+          properties:
+            counters_original_observed_at: {type: string, format: date-time}
+            counters_reply_observed_at: {type: string, format: date-time}
         inspection: {$ref: '#/components/schemas/SessionInspection'}
     ApplicationIdentity:
       type: object
@@ -419,6 +483,15 @@ components:
             https_listener_ready: {type: boolean}
             ca_loaded: {type: boolean}
             workers_ready: {type: integer}
+            workers_idle: {type: integer, minimum: 0}
+            workers_busy: {type: integer, minimum: 0}
+            workers_recovering: {type: integer, minimum: 0}
+            held_http_bytes: {type: integer, minimum: 0}
+            peak_held_http_bytes: {type: integer, minimum: 0}
+            pcap_bytes: {type: integer, minimum: 0}
+            builder_bytes: {type: integer, minimum: 0}
+            peak_pcap_bytes: {type: integer, minimum: 0}
+            peak_builder_bytes: {type: integer, minimum: 0}
             workers_total: {type: integer}
             queue_depth: {type: integer}
             active_connections: {type: integer}

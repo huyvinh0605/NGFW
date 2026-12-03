@@ -43,6 +43,11 @@ type InspectionRuntime struct {
 	queue                   chan queuedObservation
 	sessionQueue            chan sessionChange
 	intentQueue             chan domain.InspectionIntent
+	guardWork               chan session.InspectionWork
+	guardOperations         [32]sync.Mutex
+	scheduleRetries         atomic.Uint64
+	scheduleMissed          atomic.Uint64
+	scheduleLagMillis       atomic.Uint64
 	identityQueue           chan sessionChange
 	identityMu              sync.Mutex
 	identityPending         map[string]struct{}
@@ -61,6 +66,7 @@ type InspectionRuntime struct {
 	stale                   atomic.Uint64
 	gate                    sync.RWMutex
 	mu                      sync.RWMutex
+	startStop               sync.Mutex
 	started                 bool
 	cancel                  context.CancelFunc
 	wg                      sync.WaitGroup
@@ -98,6 +104,7 @@ func NewInspectionRuntimeWithScope(runtime *Runtime, limits domain.InspectionLim
 	}
 	value := &InspectionRuntime{runtime: runtime, sources: append([]inspection.EventSource(nil), sources...), security: NewSecurityEventStore(limits.SecurityEvents, limits.SecurityEventBytes), queue: make(chan queuedObservation, queueItems), sessionQueue: make(chan sessionChange, sessionItems), intentQueue: make(chan domain.InspectionIntent, intentItems), maxQueueBytes: int64(maxBytes), appTimeout: time.Duration(limits.AppDetectionTimeoutMillis) * time.Millisecond, pending: correlation.NewPendingCorrelations(limits.CorrelationPending, time.Duration(limits.CorrelationWaitMillis)*time.Millisecond), deduper: eve.NewDeduper(20000, 4<<20, 10*time.Minute), health: map[string]inspection.SourceHealth{}}
 	identityItems := queueItems
+	value.guardWork = make(chan session.InspectionWork, 64)
 	if identityItems > 128 {
 		identityItems = 128
 	}
@@ -132,6 +139,8 @@ func (r *InspectionRuntime) Start(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
+	r.startStop.Lock()
+	defer r.startStop.Unlock()
 	r.mu.Lock()
 	if r.started {
 		r.mu.Unlock()
@@ -141,6 +150,9 @@ func (r *InspectionRuntime) Start(ctx context.Context) error {
 	r.cancel = cancel
 	r.started = true
 	r.mu.Unlock()
+	if r.runtime != nil && r.runtime.Store != nil {
+		r.runtime.Store.RebuildInspectionSchedule(time.Now())
+	}
 	r.wg.Add(1)
 	go r.loop(runCtx)
 	// Enforcement performs kernel IO and therefore runs outside the single
@@ -175,6 +187,8 @@ func (r *InspectionRuntime) Stop() {
 	if r == nil {
 		return
 	}
+	r.startStop.Lock()
+	defer r.startStop.Unlock()
 	r.mu.Lock()
 	cancel := r.cancel
 	r.cancel = nil
@@ -184,6 +198,9 @@ func (r *InspectionRuntime) Stop() {
 		cancel()
 	}
 	r.wg.Wait()
+	if cancel != nil && r.runtime != nil && r.runtime.Store != nil {
+		r.runtime.Store.ClearInspectionSchedule()
+	}
 }
 
 func (r *InspectionRuntime) TrySubmit(obs inspection.Observation) bool {
@@ -219,10 +236,7 @@ func (r *InspectionRuntime) loop(ctx context.Context) {
 	defer r.wg.Done()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
-	deadlineTicker := time.NewTicker(time.Second)
-	defer deadlineTicker.Stop()
-	renewTicker := time.NewTicker(20 * time.Second)
-	defer renewTicker.Stop()
+	moreWork := make(chan struct{}, 1)
 	for {
 		select {
 		case <-ctx.Done():
@@ -234,10 +248,9 @@ func (r *InspectionRuntime) loop(ctx context.Context) {
 			r.handleSessionChanged(change)
 		case now := <-ticker.C:
 			r.retryPending(ctx, now)
-		case now := <-deadlineTicker.C:
-			r.sweepAppDeadlines(now, 512)
-		case now := <-renewTicker.C:
-			r.renewAppGuards(now, 512)
+			r.queueInspectionWork(now, moreWork)
+		case <-moreWork:
+			r.queueInspectionWork(time.Now(), moreWork)
 		}
 	}
 }
@@ -309,9 +322,8 @@ func (r *InspectionRuntime) handleObservation(ctx context.Context, obs inspectio
 	}
 	r.gate.RLock()
 	defer r.gate.RUnlock()
-	program := r.runtime.CurrentProgram()
 	view := connectivity.ViewFromTuple(policyTupleForSession(value), value.SourceZone, value.DestinationZone)
-	selection := connectivity.SelectInspection(program, view)
+	selection := r.runtime.inspectionSelection(view)
 	if selection.Generation != r.runtime.CurrentGeneration() {
 		r.stale.Add(1)
 		return
@@ -348,13 +360,10 @@ func (r *InspectionRuntime) handleObservation(ctx context.Context, obs inspectio
 			r.runtime.publish(notification)
 		}
 		for _, intent := range reduction.Intents {
-			select {
-			case r.intentQueue <- intent:
-			case <-ctx.Done():
-				return
-			default:
-				r.intentDrops.Add(1)
-				r.completeIntent(intent, domain.EnforcementResult{Mechanism: domain.EnforcementNFTSessionGuard, Scope: domain.EnforcementScopeSession, RequestedAction: intent.RequestedAction, Status: domain.EnforcementUnavailable, Reason: "inspection enforcement queue full", OperationID: intent.OperationID})
+			if ctx.Err() == nil {
+				r.enqueueGuardLocked(intent)
+			} else {
+				r.completeIntentLocked(intent, unavailableGuard(intent, "inspection coordinator stopping"))
 			}
 		}
 		return
@@ -370,108 +379,116 @@ func (r *InspectionRuntime) intentWorker(ctx context.Context) {
 			return
 		case intent := <-r.intentQueue:
 			r.executeIntent(ctx, intent)
+		case work := <-r.guardWork:
+			r.executeGuardWork(ctx, work)
 		}
 	}
 }
 
-func (r *InspectionRuntime) executeIntent(parent context.Context, intent domain.InspectionIntent) {
-	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+func (r *InspectionRuntime) executeIntent(parent context.Context, intent domain.InspectionIntent) bool {
+	// Complete and compensate mutations of the same conntrack key in order.
+	guardLock := &r.guardOperations[intent.Identity.ID%uint32(len(r.guardOperations))]
+	guardLock.Lock()
+	defer guardLock.Unlock()
+	ctx, cancel := context.WithTimeout(parent, domain.InspectionIntentTimeout)
 	defer cancel()
 	// Serialize kernel guard IO with activation.  The preflight check binds the
 	// intent to the exact session incarnation, current policy generation and
 	// still-pending operation before any nft mutation occurs.
 	r.gate.RLock()
+	defer r.gate.RUnlock()
 	current, ok := r.runtime.Store.Get(intent.SessionID)
 	closedCleanup := intent.Kind == domain.IntentRemoveAppGuard && !ok
 	if closedCleanup && r.runtime.Store.HasActiveKernelKey(intent.Identity) {
 		// A newer incarnation now owns the same key visible to nftables. Its
 		// guard must be allowed to expire or be managed by that live session.
-		r.gate.RUnlock()
 		r.stale.Add(1)
-		return
+		return false
 	}
 	if (!ok && !closedCleanup) || (ok && !intent.MatchesSession(current, r.runtime.CurrentGeneration())) {
-		r.gate.RUnlock()
 		r.stale.Add(1)
-		return
+		return false
 	}
-	if (intent.Kind == domain.IntentInstallAppGuard || intent.Kind == domain.IntentRenewAppGuard) && (current.Inspection.Mode != domain.InspectionModeIPS || current.Inspection.AppPolicyState != domain.AppPolicyMismatch) {
-		r.gate.RUnlock()
-		r.stale.Add(1)
-		return
-	}
-	if !closedCleanup && (intent.Kind == domain.IntentInstallAppGuard || intent.Kind == domain.IntentRenewAppGuard) {
+	enforcing := intent.Kind == domain.IntentInstallAppGuard || intent.Kind == domain.IntentRenewAppGuard
+	if enforcing {
 		if err := r.verifyKernelIdentity(ctx, intent.Identity); err != nil {
-			r.gate.RUnlock()
-			r.completeIntent(intent, domain.EnforcementResult{Mechanism: domain.EnforcementNFTSessionGuard, Scope: domain.EnforcementScopeSession, RequestedAction: intent.RequestedAction, Status: domain.EnforcementUnavailable, Reason: "conntrack identity unavailable: " + err.Error(), OperationID: intent.OperationID})
-			return
+			if intent.Kind != domain.IntentRenewAppGuard {
+				r.completeIntentLocked(intent, unavailableGuard(intent, "conntrack identity unavailable: "+err.Error()))
+			}
+			return false
 		}
 	}
 	r.mu.RLock()
 	executor := r.executor
 	r.mu.RUnlock()
-	result := domain.EnforcementResult{Mechanism: domain.EnforcementNFTSessionGuard, Scope: domain.EnforcementScopeSession, RequestedAction: intent.RequestedAction, Status: domain.EnforcementUnavailable, Reason: "inspection enforcement adapter unavailable", OperationID: intent.OperationID}
+	result := unavailableGuard(intent, "inspection enforcement adapter unavailable")
 	if executor != nil {
 		applied, err := executor.ExecuteInspectionIntent(ctx, intent)
 		result = applied
-		if err != nil && result.Reason == "" {
-			result.Reason = err.Error()
+		if err != nil {
+			if result.Reason == "" {
+				result.Reason = err.Error()
+			}
 			result.Status = domain.EnforcementFailed
 		}
 	}
 	after, stillCurrent := r.runtime.Store.Get(intent.SessionID)
 	validResult := closedCleanup || (stillCurrent && intent.MatchesSession(after, r.runtime.CurrentGeneration()))
-	if !validResult && result.Status == domain.EnforcementApplied && (intent.Kind == domain.IntentInstallAppGuard || intent.Kind == domain.IntentRenewAppGuard) && executor != nil {
+	if !validResult {
+		r.stale.Add(1)
+	}
+	if enforcing && result.Status == domain.EnforcementApplied && result.ObservedAt == nil {
+		result.ObservedAt = timePtr(time.Now())
+	}
+	completed := false
+	if validResult && !closedCleanup && (intent.Kind != domain.IntentRenewAppGuard || result.Status == domain.EnforcementApplied) {
+		completed = r.completeIntentLocked(intent, result)
+	}
+	if !completed && enforcing && result.Status == domain.EnforcementApplied && executor != nil &&
+		r.verifyKernelIdentity(ctx, intent.Identity) == nil {
 		cleanup := intent
 		cleanup.Kind = domain.IntentRemoveAppGuard
 		cleanup.RequestedAction = domain.DecisionAllow
 		cleanup.OperationID += "-stale-cleanup"
 		_, _ = executor.ExecuteInspectionIntent(ctx, cleanup)
 	}
-	r.gate.RUnlock()
-	if !validResult {
-		r.stale.Add(1)
-		return
-	}
-	if closedCleanup {
-		return
-	}
-	r.completeIntent(intent, result)
+	return completed && result.Status == domain.EnforcementApplied
 }
 
-func (r *InspectionRuntime) completeIntent(intent domain.InspectionIntent, result domain.EnforcementResult) {
-	r.gate.RLock()
-	defer r.gate.RUnlock()
-	current, ok := r.runtime.Store.Get(intent.SessionID)
-	if !ok || !sameRuntimeIdentity(current.Identity, intent.Identity) || r.runtime.CurrentGeneration() != intent.Generation {
-		return
-	}
-	if current.Inspection == nil {
-		return
+func (r *InspectionRuntime) completeIntentLocked(intent domain.InspectionIntent, result domain.EnforcementResult) bool {
+	if r.runtime.CurrentGeneration() != intent.Generation {
+		return false
 	}
 	updated, err := r.runtime.Store.CompleteInspectionIntent(intent, result)
 	if err != nil {
-		return
+		return false
 	}
 	if result.Status == domain.EnforcementApplied && intent.Kind != domain.IntentRenewAppGuard {
 		reason := "application policy guard applied"
 		if intent.Kind == domain.IntentRemoveAppGuard {
 			reason = "application policy guard removed"
 		}
-		invalidated, _ := r.runtime.Store.Invalidate(current.SessionID, intent.Generation, reason, time.Now().UTC())
+		invalidated, _ := r.runtime.Store.Invalidate(intent.SessionID, intent.Generation, reason, time.Now().UTC())
 		if intent.Kind == domain.IntentRemoveAppGuard && invalidated.SessionID != "" {
 			r.runtime.evaluateObserved(invalidated)
 		}
 	}
-	r.runtime.publish(domain.RuntimeEvent{Kind: domain.EventInspectionStateChanged, Class: domain.EventClassInspection, SessionID: current.SessionID, Generation: intent.Generation, Revision: updated.Revision, InspectionRevision: updated.Inspection.Revision, Reason: result.Reason})
+	r.runtime.publish(domain.RuntimeEvent{Kind: domain.EventInspectionStateChanged, Class: domain.EventClassInspection, SessionID: intent.SessionID, Generation: intent.Generation, Revision: updated.Revision, InspectionRevision: updated.Inspection.Revision, Reason: result.Reason})
+	return true
 }
 
 func (r *InspectionRuntime) verifyKernelIdentity(ctx context.Context, identity domain.ConntrackIdentity) error {
 	if r == nil || r.runtime == nil || r.runtime.Source == nil {
 		return errors.New("conntrack source unavailable")
 	}
-	_, err := r.runtime.Source.Get(ctx, conntrack.Identity{BootID: identity.BootID, NetworkNS: identity.NetworkNS, Zone: identity.Zone, Family: identity.Family, ID: identity.ID, KernelStart: identity.KernelStart, Original: identity.Original})
-	return err
+	record, err := r.runtime.Source.Get(ctx, conntrack.Identity{BootID: identity.BootID, NetworkNS: identity.NetworkNS, Zone: identity.Zone, Family: identity.Family, ID: identity.ID, KernelStart: identity.KernelStart, Original: identity.Original})
+	if err != nil {
+		return err
+	}
+	if !sameRuntimeIdentity(record.Identity, identity) {
+		return conntrack.ErrAmbiguousIdentity
+	}
+	return nil
 }
 
 func sameRuntimeIdentity(a, b domain.ConntrackIdentity) bool {
@@ -499,8 +516,7 @@ func (r *InspectionRuntime) handleSessionChanged(change sessionChange) {
 	if !ok || !sameRuntimeIdentity(value.Identity, change.identity) {
 		return
 	}
-	program := r.runtime.CurrentProgram()
-	selection := connectivity.SelectInspection(program, connectivity.ViewFromTuple(policyTupleForSession(value), value.SourceZone, value.DestinationZone))
+	selection := r.runtime.inspectionSelection(connectivity.ViewFromTuple(policyTupleForSession(value), value.SourceZone, value.DestinationZone))
 	if selection.Generation != r.runtime.CurrentGeneration() {
 		return
 	}
@@ -518,7 +534,7 @@ func (r *InspectionRuntime) handleSessionChanged(change sessionChange) {
 	if current.Inspection != nil {
 		expected = current.Inspection.Revision
 		next.Application = current.Inspection.Application.Clone()
-		removeGuard = current.Inspection.Enforcement.Mechanism == domain.EnforcementNFTSessionGuard && current.Inspection.Enforcement.Status == domain.EnforcementApplied && current.Inspection.Enforcement.RequestedAction == domain.DecisionDrop
+		removeGuard = current.Inspection.Enforcement.Mechanism == domain.EnforcementNFTSessionGuard && current.Inspection.Enforcement.RequestedAction == domain.DecisionDrop
 	}
 	next.Generation, next.ProfileID, next.Mode = selection.Generation, selection.ProfileID, selection.Mode
 	if selection.Mode == domain.InspectionModeOff {
@@ -533,12 +549,18 @@ func (r *InspectionRuntime) handleSessionChanged(change sessionChange) {
 			next.AppPolicyState, next.Reason = EvaluateAppRestriction(selection, next.Application, next.AppDeadline, time.Now().UTC())
 			if next.AppPolicyState == domain.AppPolicyMismatch && selection.Mode == domain.InspectionModeIPS && strongApplication(next.Application) {
 				removeGuard = false
-				installGuard = current.Inspection == nil || current.Inspection.Enforcement.Mechanism != domain.EnforcementNFTSessionGuard || current.Inspection.Enforcement.Status != domain.EnforcementApplied
+				// This path changes the policy selection or its generation. Rebind
+				// ownership and verify the lease under that selection even when the
+				// previous generation already installed the same kernel key.
+				installGuard = true
 			}
 		}
 	}
 	if installGuard {
 		next.Enforcement = domain.EnforcementResult{Mechanism: domain.EnforcementNFTSessionGuard, Scope: domain.EnforcementScopeSession, RequestedAction: domain.DecisionDrop, Status: domain.EnforcementPending, OperationID: fmt.Sprintf("app-guard-install-%s-%d", current.SessionID, expected+1), Reason: "known application is outside policy allowlist"}
+	}
+	if removeGuard {
+		next.Enforcement = domain.EnforcementResult{Mechanism: domain.EnforcementNFTSessionGuard, Scope: domain.EnforcementScopeSession, RequestedAction: domain.DecisionAllow, Status: domain.EnforcementPending, OperationID: fmt.Sprintf("app-guard-remove-%s-%d", current.SessionID, expected+1), Reason: "application restriction no longer applies"}
 	}
 	updated, err := r.runtime.Store.UpdateInspection(current.SessionID, current.Identity, selection.Generation, expected, next)
 	if err != nil {
@@ -549,16 +571,16 @@ func (r *InspectionRuntime) handleSessionChanged(change sessionChange) {
 	}
 	if removeGuard {
 		intent := domain.InspectionIntent{Kind: domain.IntentRemoveAppGuard, OperationID: fmt.Sprintf("app-guard-remove-%s-%d", current.SessionID, updated.Inspection.Revision), SessionID: current.SessionID, Identity: current.Identity, Generation: selection.Generation, ExpectedInspectionRevision: updated.Inspection.Revision, RequestedAction: domain.DecisionAllow, Owner: "APP_POLICY", Reason: "application restriction no longer applies"}
-		r.enqueueIntent(intent)
+		r.enqueueGuardLocked(intent)
 	}
 	if installGuard {
 		intent := domain.InspectionIntent{Kind: domain.IntentInstallAppGuard, OperationID: updated.Inspection.Enforcement.OperationID, SessionID: current.SessionID, Identity: current.Identity, Generation: selection.Generation, ExpectedInspectionRevision: updated.Inspection.Revision, RequestedAction: domain.DecisionDrop, Owner: "APP_POLICY", Reason: "known application is outside policy allowlist"}
-		r.enqueueIntent(intent)
+		r.enqueueGuardLocked(intent)
 	}
 }
 
 func (r *InspectionRuntime) OnSessionClosed(value domain.RuntimeSession) {
-	if r == nil || value.Inspection == nil || value.Inspection.Enforcement.Mechanism != domain.EnforcementNFTSessionGuard || value.Inspection.Enforcement.Status != domain.EnforcementApplied {
+	if r == nil || value.Inspection == nil || value.Inspection.Enforcement.Mechanism != domain.EnforcementNFTSessionGuard {
 		return
 	}
 	intent := domain.InspectionIntent{Kind: domain.IntentRemoveAppGuard, OperationID: "app-guard-close-" + value.SessionID, SessionID: value.SessionID, Identity: value.Identity, Generation: r.runtime.CurrentGeneration(), ExpectedInspectionRevision: value.Inspection.Revision, RequestedAction: domain.DecisionAllow, Owner: "APP_POLICY", Reason: "session closed"}
@@ -567,52 +589,19 @@ func (r *InspectionRuntime) OnSessionClosed(value domain.RuntimeSession) {
 	r.enqueueIntent(intent)
 }
 
-func (r *InspectionRuntime) enqueueIntent(intent domain.InspectionIntent) {
+func (r *InspectionRuntime) enqueueIntent(intent domain.InspectionIntent) bool {
 	select {
 	case r.intentQueue <- intent:
+		return true
 	default:
 		r.intentDrops.Add(1)
+		return false
 	}
 }
 
-func (r *InspectionRuntime) sweepAppDeadlines(now time.Time, budget int) {
-	if r == nil || r.runtime == nil || budget <= 0 {
-		return
-	}
-	values := r.runtime.Store.List()
-	for _, current := range values {
-		if budget == 0 {
-			break
-		}
-		if current.Inspection == nil || current.Inspection.AppPolicyState != domain.AppPolicyPending || current.Inspection.AppDeadline == nil || now.Before(*current.Inspection.AppDeadline) {
-			continue
-		}
-		budget--
-		next := current.Inspection.Clone()
-		next.AppPolicyState = domain.AppPolicyUnknownAllowed
-		next.Reason = "application detection timeout; fail-open"
-		updated, err := r.runtime.Store.UpdateInspection(current.SessionID, current.Identity, current.Inspection.Generation, current.Inspection.Revision, next)
-		if err == nil {
-			r.runtime.publish(domain.RuntimeEvent{Kind: domain.EventInspectionStateChanged, Class: domain.EventClassInspection, SessionID: updated.SessionID, Generation: next.Generation, Revision: updated.Revision, InspectionRevision: updated.Inspection.Revision, Reason: next.Reason})
-		}
-	}
-}
-
-func (r *InspectionRuntime) renewAppGuards(now time.Time, budget int) {
-	if r == nil || r.runtime == nil || budget <= 0 {
-		return
-	}
-	generation := r.runtime.CurrentGeneration()
-	for _, current := range r.runtime.Store.List() {
-		if budget == 0 {
-			return
-		}
-		inspection := current.Inspection
-		if inspection == nil || inspection.Generation != generation || inspection.Mode != domain.InspectionModeIPS || inspection.AppPolicyState != domain.AppPolicyMismatch || !strongApplication(inspection.Application) || inspection.Enforcement.Mechanism != domain.EnforcementNFTSessionGuard || inspection.Enforcement.Status != domain.EnforcementApplied {
-			continue
-		}
-		budget--
-		r.enqueueIntent(domain.InspectionIntent{Kind: domain.IntentRenewAppGuard, OperationID: fmt.Sprintf("app-guard-renew-%s-%d", current.SessionID, now.Unix()), SessionID: current.SessionID, Identity: current.Identity, Generation: generation, ExpectedInspectionRevision: inspection.Revision, RequestedAction: domain.DecisionDrop, Owner: "APP_POLICY", Reason: "renew active application policy guard"})
+func (r *InspectionRuntime) enqueueGuardLocked(intent domain.InspectionIntent) {
+	if !r.enqueueIntent(intent) {
+		r.completeIntentLocked(intent, unavailableGuard(intent, "inspection enforcement queue full"))
 	}
 }
 func (r *InspectionRuntime) BeginActivation() {
@@ -676,8 +665,12 @@ func (r *InspectionRuntime) Stats() map[string]uint64 {
 	result["identity_refresh_attempts"] = r.identityRefreshAttempts.Load()
 	result["identity_refresh_drops"] = r.identityRefreshDrops.Load()
 	result["identity_refresh_queue_items"] = uint64(len(r.identityQueue))
+	result["inspection_schedule_retries"] = r.scheduleRetries.Load()
+	result["inspection_guard_missed_deadlines"] = r.scheduleMissed.Load()
+	result["inspection_schedule_max_lag_ms"] = r.scheduleLagMillis.Load()
 	if r.runtime != nil && r.runtime.Store != nil {
 		stats := r.runtime.Store.Stats()
+		result["inspection_scheduled"] = uint64(r.runtime.Store.InspectionScheduleSize())
 		result["recent_session_evictions"] = stats.HistoryEvictions
 		result["recent_session_expired"] = stats.HistoryExpired
 	}

@@ -1,0 +1,197 @@
+{
+  "schema": 3,
+  "config": {
+    "interfaces": [
+      {
+        "id": "lan0",
+        "name": "",
+        "system_name": "eth1",
+        "mac_address": "",
+        "zone_id": "lan",
+        "mode": "L3",
+        "ipv4_addresses": null,
+        "ipv6_addresses": null,
+        "mtu": 0,
+        "admin_state": false,
+        "link_state": "",
+        "rx_packets": 0,
+        "tx_packets": 0,
+        "rx_bytes": 0,
+        "tx_bytes": 0
+      },
+      {
+        "id": "wan0",
+        "name": "",
+        "system_name": "eth0",
+        "mac_address": "",
+        "zone_id": "wan",
+        "mode": "L3",
+        "ipv4_addresses": null,
+        "ipv6_addresses": null,
+        "mtu": 0,
+        "admin_state": false,
+        "link_state": "",
+        "rx_packets": 0,
+        "tx_packets": 0,
+        "rx_bytes": 0,
+        "tx_bytes": 0
+      }
+    ],
+    "zones": [
+      {
+        "id": "lan",
+        "name": "",
+        "description": ""
+      },
+      {
+        "id": "wan",
+        "name": "",
+        "description": ""
+      }
+    ],
+    "routes": null,
+    "nat_rules": null,
+    "policies": [
+      {
+        "id": "web",
+        "name": "",
+        "priority": 10,
+        "source_zones": [
+          "lan"
+        ],
+        "destination_zones": [
+          "wan"
+        ],
+        "services": [
+          "tcp:80",
+          "tcp:443"
+        ],
+        "applications": [
+          "HTTP",
+          "TLS"
+        ],
+        "application_match_mode": "RESTRICT_L3_ALLOW",
+        "security_profile_id": "ips",
+        "action": "ALLOW",
+        "scope": "SESSION",
+        "log_start": false,
+        "log_end": false,
+        "enabled": true
+      }
+    ],
+    "security_profiles": [
+      {
+        "id": "ips",
+        "name": "",
+        "ids_ips_enabled": true,
+        "dpi_enabled": false,
+        "dns_security_enabled": false,
+        "url_filtering_enabled": false,
+        "threat_intel_enabled": false,
+        "behavior_enabled": false,
+        "ml_detection_enabled": false,
+        "tls_mode": "METADATA_ONLY",
+        "minimum_block_risk": 0,
+        "logging_level": "",
+        "inspection_required": false,
+        "inspection_failure_action": "",
+        "inspection": {
+          "mode": "IPS",
+          "fail_mode": "OPEN",
+          "ruleset_id": "m3-builtin-v1"
+        }
+      }
+    ],
+    "max_sessions": 50000,
+    "max_events_queue": 10000,
+    "max_http_body_inspection": 65536,
+    "max_http_header_size": 32768,
+    "max_url_length": 8192,
+    "max_ml_input_length": 65536,
+    "ml_timeout_millis": 200,
+    "request_inspection_timeout_millis": 2000,
+    "default_deny": true,
+    "inspection": {
+      "enabled": true,
+      "include_management": false,
+      "limits": {
+        "eve_line_bytes": 1048576,
+        "normalized_event_bytes": 8192,
+        "observation_queue_items": 4096,
+        "observation_queue_bytes": 8388608,
+        "security_events": 5000,
+        "security_event_bytes": 16777216,
+        "correlation_pending": 2048,
+        "correlation_wait_ms": 2000,
+        "recent_sessions": 5000,
+        "recent_session_ttl_seconds": 60,
+        "app_detection_timeout_ms": 5000
+      }
+    }
+  },
+  "generation": 31,
+  "m2_options": {
+    "epoch": 9,
+    "zone_slots": {
+      "lan": 1,
+      "wan": 2
+    },
+    "cache_enabled": true
+  },
+  "inspection_plan": {
+    "Generation": 31,
+    "Enabled": true,
+    "IncludeManagement": false,
+    "Rules": [
+      {
+        "Policy": {
+          "id": "web",
+          "name": "",
+          "priority": 10,
+          "source_zones": [
+            "lan"
+          ],
+          "destination_zones": [
+            "wan"
+          ],
+          "services": [
+            "tcp:80",
+            "tcp:443"
+          ],
+          "applications": [
+            "HTTP",
+            "TLS"
+          ],
+          "application_match_mode": "RESTRICT_L3_ALLOW",
+          "security_profile_id": "ips",
+          "action": "ALLOW",
+          "scope": "SESSION",
+          "log_start": false,
+          "log_end": false,
+          "enabled": true
+        },
+        "Selection": {
+          "policy_id": "web",
+          "profile_id": "ips",
+          "mode": "IPS",
+          "ruleset_id": "m3-builtin-v1",
+          "allowed_apps": [
+            "HTTP",
+            "TLS"
+          ],
+          "app_detection_timeout_ms": 5000,
+          "generation": 31
+        }
+      }
+    ],
+    "RenderedRules": 8
+  },
+  "uses_m3": true,
+  "artifact_hash": "2683437948907fc13b44a31b54858431a35023967ab7d4912b4152363ffba070",
+  "static_ruleset_hash": "3d85c303d741588942725a4f3fa0c221e679df099da0abdb400a0da70231b56a",
+  "proxy_plan": {
+    "schema_version": 1,
+    "generation": 31,
+    "enabled": false
+  }
+}

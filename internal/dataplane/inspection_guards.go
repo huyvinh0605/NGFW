@@ -264,6 +264,11 @@ func (g *InspectionGuardManager) RenewAppGuard(ctx context.Context, key Inspecti
 	if err := g.nft.ApplyInspectionMutation(ctx, script); err != nil {
 		// The element may have expired just before renewal. A normal install is
 		// safe because the coordinator already revalidated the exact session.
+		// Presence of the old element cannot prove that its timeout was renewed.
+		present, readErr := g.installed(ctx, key)
+		if readErr != nil || present {
+			return err
+		}
 		return g.installAppGuardLocked(ctx, key, ttl)
 	}
 	present, err := g.installed(ctx, key)
@@ -301,9 +306,11 @@ func (g *InspectionGuardManager) ExecuteInspectionIntent(ctx context.Context, in
 	}
 	switch intent.Kind {
 	case domain.IntentInstallAppGuard:
-		err = g.InstallAppGuard(ctx, key, time.Minute)
+		// A retry or policy cutover may already own this exact key. Refresh
+		// its timeout as well as reading it back before publishing ObservedAt.
+		err = g.RenewAppGuard(ctx, key, domain.InspectionGuardTTL)
 	case domain.IntentRenewAppGuard:
-		err = g.RenewAppGuard(ctx, key, time.Minute)
+		err = g.RenewAppGuard(ctx, key, domain.InspectionGuardTTL)
 	case domain.IntentRemoveAppGuard:
 		err = g.RemoveAppGuard(ctx, key)
 	default:

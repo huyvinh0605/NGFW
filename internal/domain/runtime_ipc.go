@@ -29,21 +29,75 @@ type SessionPage struct {
 }
 
 type RuntimeStats struct {
-	ActiveSessions      uint64 `json:"active_sessions"`
-	Created             uint64 `json:"created"`
-	Closed              uint64 `json:"closed"`
-	Invalidated         uint64 `json:"invalidated"`
-	TrackingDrops       uint64 `json:"tracking_drops"`
-	CapacityDrops       uint64 `json:"capacity_drops"`
-	EventDrops          uint64 `json:"event_drops"`
-	Resyncs             uint64 `json:"resyncs"`
-	DumpIncomplete      uint64 `json:"dump_incomplete"`
-	LastDumpBytes       uint64 `json:"last_dump_bytes"`
-	LastDumpMillis      uint64 `json:"last_dump_millis"`
-	GetChecks           uint64 `json:"get_checks"`
-	GetUnavailable      uint64 `json:"get_unavailable"`
-	ExpiryBacklog       uint64 `json:"expiry_backlog"`
-	ExpiryOldestSeconds uint64 `json:"expiry_oldest_seconds"`
+	M2                  *M2Stats `json:"m2,omitempty"`
+	ActiveSessions      uint64   `json:"active_sessions"`
+	Created             uint64   `json:"created"`
+	Closed              uint64   `json:"closed"`
+	Invalidated         uint64   `json:"invalidated"`
+	TrackingDrops       uint64   `json:"tracking_drops"`
+	CapacityDrops       uint64   `json:"capacity_drops"`
+	EventDrops          uint64   `json:"event_drops"`
+	Resyncs             uint64   `json:"resyncs"`
+	DumpIncomplete      uint64   `json:"dump_incomplete"`
+	LastDumpBytes       uint64   `json:"last_dump_bytes"`
+	LastDumpMillis      uint64   `json:"last_dump_millis"`
+	GetChecks           uint64   `json:"get_checks"`
+	GetUnavailable      uint64   `json:"get_unavailable"`
+	ExpiryBacklog       uint64   `json:"expiry_backlog"`
+	ExpiryOldestSeconds uint64   `json:"expiry_oldest_seconds"`
+}
+
+type M2Stats struct {
+	Conntrack      M2ConntrackStats `json:"conntrack"`
+	Ingest         M2IngestStats    `json:"ingest"`
+	Resync         M2ResyncStats    `json:"resync"`
+	Store          M2StoreStats     `json:"store"`
+	CounterRefresh M2CounterStats   `json:"counter_refresh"`
+}
+
+type M2ConntrackStats struct {
+	Count        *uint64    `json:"count,omitempty"`
+	Max          *uint64    `json:"max,omitempty"`
+	InsertFailed *uint64    `json:"insert_failed,omitempty"`
+	Drop         *uint64    `json:"drop,omitempty"`
+	EarlyDrop    *uint64    `json:"early_drop,omitempty"`
+	SampledAt    *time.Time `json:"sampled_at,omitempty"`
+	Status       string     `json:"status"`
+}
+
+type M2IngestStats struct {
+	NetlinkLoss     uint64 `json:"netlink_loss"`
+	QueueRejected   uint64 `json:"queue_rejected"`
+	RingOverwritten uint64 `json:"ring_overwritten"`
+	QueueDepth      int    `json:"queue_depth"`
+	QueueHighWater  uint64 `json:"queue_high_water"`
+}
+
+type M2ResyncStats struct {
+	Failure       string     `json:"failure,omitempty"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
+	LastComplete  *time.Time `json:"last_complete,omitempty"`
+	Records       int        `json:"records"`
+	Bytes         uint64     `json:"bytes"`
+	DurationMs    uint64     `json:"duration_ms"`
+	Reason        string     `json:"reason,omitempty"`
+	Status        string     `json:"status"`
+	Pending       int        `json:"pending"`
+	OldestSeconds int64      `json:"oldest_seconds"`
+}
+
+type M2StoreStats struct {
+	Active   uint64 `json:"active"`
+	Capacity int    `json:"capacity"`
+	Rejected uint64 `json:"rejected"`
+}
+
+type M2CounterStats struct {
+	Pending   int    `json:"pending"`
+	Merged    uint64 `json:"merged"`
+	Completed uint64 `json:"completed"`
+	Timeout   uint64 `json:"timeout"`
+	Skipped   uint64 `json:"skipped"`
 }
 
 type RuntimeHealth struct {

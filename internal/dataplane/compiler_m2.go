@@ -28,6 +28,12 @@ func (o M2CompileOptions) Clone() M2CompileOptions {
 }
 
 func CompileM2Ruleset(config domain.Config, options M2CompileOptions) (string, error) {
+	return compileM2Ruleset(config, options, false)
+}
+
+// The set renderer is exercised by the lab fixture. Production snapshots
+// keep using the original renderer and its existing checksum contract.
+func compileM2Ruleset(config domain.Config, options M2CompileOptions, useMarkSet bool) (string, error) {
 	ruleset, err := CompileRuleset(config)
 	if err != nil {
 		return "", err
@@ -51,6 +57,7 @@ func CompileM2Ruleset(config domain.Config, options M2CompileOptions) (string, e
 		ruleset = strings.Replace(ruleset, acceptPolicy, dropPolicy, 1)
 	}
 	cacheRules := make([]string, 0)
+	cacheMarks := make([]string, 0)
 	markByPolicy := map[string]uint32{}
 	if options.CacheEnabled && options.Epoch > 0 && len(options.ZoneSlots) > 0 {
 		slots := make([]int, 0, len(options.ZoneSlots))
@@ -63,7 +70,11 @@ func CompileM2Ruleset(config domain.Config, options M2CompileOptions) (string, e
 		for _, src := range slots {
 			for _, dst := range slots {
 				value, _ := PackCacheMark(CacheMark{Epoch: options.Epoch, SourceZoneSlot: uint8(src), DestinationZoneSlot: uint8(dst)})
-				cacheRules = append(cacheRules, fmt.Sprintf("ct state established ct mark & 0xffffff00 == 0x%08x accept", value))
+				if useMarkSet {
+					cacheMarks = append(cacheMarks, fmt.Sprintf("0x%08x", value))
+				} else {
+					cacheRules = append(cacheRules, fmt.Sprintf("ct state established ct mark & 0xffffff00 == 0x%08x accept", value))
+				}
 			}
 		}
 		for _, policy := range config.Policies {
@@ -80,6 +91,12 @@ func CompileM2Ruleset(config domain.Config, options M2CompileOptions) (string, e
 				markByPolicy[policy.ID] = value
 			}
 		}
+	}
+	if len(cacheMarks) > 0 {
+		const table = "table inet ngfw {"
+		set := "\n  set m2_cache_marks { type mark; elements = { " + strings.Join(cacheMarks, ", ") + " }; }"
+		ruleset = strings.Replace(ruleset, table, table+set, 1)
+		cacheRules = append(cacheRules, "ct state established ct mark & 0xffffff00 @m2_cache_marks accept")
 	}
 	// Even in safe no-cache mode invalid and block guards stay ahead of policy.
 	replacement := "ct state invalid drop;"

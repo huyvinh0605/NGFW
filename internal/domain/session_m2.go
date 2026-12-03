@@ -79,59 +79,69 @@ type ConntrackIdentity struct {
 }
 
 type SessionQuality struct {
-	TrackingStatus     TrackingStatus     `json:"tracking_status"`
-	IdentityConfidence IdentityConfidence `json:"identity_confidence"`
-	MissingFields      []string           `json:"missing_fields,omitempty"`
-	Reason             string             `json:"reason,omitempty"`
-	LastResyncID       uint64             `json:"last_resync_id,omitempty"`
+	CountersOriginalObservedAt *time.Time         `json:"counters_original_observed_at,omitempty"`
+	CountersReplyObservedAt    *time.Time         `json:"counters_reply_observed_at,omitempty"`
+	TrackingStatus             TrackingStatus     `json:"tracking_status"`
+	IdentityConfidence         IdentityConfidence `json:"identity_confidence"`
+	MissingFields              []string           `json:"missing_fields,omitempty"`
+	Reason                     string             `json:"reason,omitempty"`
+	LastResyncID               uint64             `json:"last_resync_id,omitempty"`
 }
 
 // RuntimeSession is the M2 canonical session representation. The legacy
 // domain.Session remains as a compatibility DTO for M1 callers and is derived
 // from this object at the API boundary.
 type RuntimeSession struct {
-	SessionID           string                `json:"session_id"`
-	Identity            ConntrackIdentity     `json:"identity"`
-	OriginalTuple       Tuple                 `json:"original_tuple"`
-	ReplyTuple          *Tuple                `json:"reply_tuple,omitempty"`
-	TranslatedTuple     *Tuple                `json:"translated_tuple,omitempty"`
-	NAT                 NATInfo               `json:"nat"`
-	IPFamily            IPFamily              `json:"ip_family"`
-	Protocol            uint8                 `json:"protocol"`
-	ConnectionType      ConnectionType        `json:"connection_type,omitempty"`
-	SourceZone          string                `json:"source_zone,omitempty"`
-	DestinationZone     string                `json:"destination_zone,omitempty"`
-	State               SessionState          `json:"state"`
-	CreatedAt           time.Time             `json:"created_at"`
-	LastSeen            time.Time             `json:"last_seen"`
-	LastObservedAt      time.Time             `json:"last_observed_at"`
-	ExpiresAt           *time.Time            `json:"expires_at,omitempty"`
-	ClosedAt            *time.Time            `json:"closed_at,omitempty"`
-	PacketsOriginal     uint64                `json:"packets_original"`
-	BytesOriginal       uint64                `json:"bytes_original"`
-	PacketsReply        uint64                `json:"packets_reply"`
-	BytesReply          uint64                `json:"bytes_reply"`
-	MatchedPolicyID     string                `json:"matched_policy_id,omitempty"`
-	PolicyGeneration    uint64                `json:"policy_generation"`
-	Decision            Decision              `json:"decision,omitempty"`
-	DecisionGeneration  uint64                `json:"decision_generation"`
-	DecisionReason      string                `json:"decision_reason,omitempty"`
-	CacheState          CacheState            `json:"cache_state"`
-	InvalidatedAt       *time.Time            `json:"invalidated_at,omitempty"`
-	InvalidationReason  string                `json:"invalidation_reason,omitempty"`
-	KernelEpoch         uint16                `json:"kernel_epoch,omitempty"`
-	KernelMark          uint32                `json:"kernel_mark,omitempty"`
-	KernelCacheVerified bool                  `json:"kernel_cache_verified"`
-	EffectiveDecision   Decision              `json:"effective_decision,omitempty"`
-	Revoked             bool                  `json:"revoked"`
-	Revision            uint64                `json:"revision"`
-	Quality             SessionQuality        `json:"quality"`
-	Inspection          *SessionInspection    `json:"inspection,omitempty"`
-	RequestGate         []RequestGateEvidence `json:"request_gate,omitempty"`
+	ObservationVersion    uint64                `json:"-"`
+	HostAddressGeneration uint64                `json:"-"`
+	SessionID             string                `json:"session_id"`
+	Identity              ConntrackIdentity     `json:"identity"`
+	OriginalTuple         Tuple                 `json:"original_tuple"`
+	ReplyTuple            *Tuple                `json:"reply_tuple,omitempty"`
+	TranslatedTuple       *Tuple                `json:"translated_tuple,omitempty"`
+	NAT                   NATInfo               `json:"nat"`
+	IPFamily              IPFamily              `json:"ip_family"`
+	Protocol              uint8                 `json:"protocol"`
+	ConnectionType        ConnectionType        `json:"connection_type,omitempty"`
+	SourceZone            string                `json:"source_zone,omitempty"`
+	DestinationZone       string                `json:"destination_zone,omitempty"`
+	State                 SessionState          `json:"state"`
+	CreatedAt             time.Time             `json:"created_at"`
+	LastSeen              time.Time             `json:"last_seen"`
+	LastObservedAt        time.Time             `json:"last_observed_at"`
+	ExpiresAt             *time.Time            `json:"expires_at,omitempty"`
+	ClosedAt              *time.Time            `json:"closed_at,omitempty"`
+	PacketsOriginal       uint64                `json:"packets_original"`
+	BytesOriginal         uint64                `json:"bytes_original"`
+	PacketsReply          uint64                `json:"packets_reply"`
+	BytesReply            uint64                `json:"bytes_reply"`
+	MatchedPolicyID       string                `json:"matched_policy_id,omitempty"`
+	PolicyGeneration      uint64                `json:"policy_generation"`
+	Decision              Decision              `json:"decision,omitempty"`
+	DecisionGeneration    uint64                `json:"decision_generation"`
+	DecisionReason        string                `json:"decision_reason,omitempty"`
+	CacheState            CacheState            `json:"cache_state"`
+	InvalidatedAt         *time.Time            `json:"invalidated_at,omitempty"`
+	InvalidationReason    string                `json:"invalidation_reason,omitempty"`
+	KernelEpoch           uint16                `json:"kernel_epoch,omitempty"`
+	KernelMark            uint32                `json:"kernel_mark,omitempty"`
+	KernelCacheVerified   bool                  `json:"kernel_cache_verified"`
+	EffectiveDecision     Decision              `json:"effective_decision,omitempty"`
+	Revoked               bool                  `json:"revoked"`
+	Revision              uint64                `json:"revision"`
+	Quality               SessionQuality        `json:"quality"`
+	Inspection            *SessionInspection    `json:"inspection,omitempty"`
+	RequestGate           []RequestGateEvidence `json:"request_gate,omitempty"`
 }
 
 func (s RuntimeSession) Clone() RuntimeSession {
 	c := s
+	for _, field := range []**time.Time{&c.Quality.CountersOriginalObservedAt, &c.Quality.CountersReplyObservedAt, &c.ExpiresAt, &c.ClosedAt, &c.InvalidatedAt} {
+		if *field != nil {
+			t := **field
+			*field = &t
+		}
+	}
 	if s.ReplyTuple != nil {
 		v := *s.ReplyTuple
 		c.ReplyTuple = &v

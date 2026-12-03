@@ -192,65 +192,71 @@ func streamConntrackDump(ctx context.Context, conn *netlink.Conn, limits DumpLim
 		Flags:       netlink.Request | netlink.Dump,
 	}, nil)
 	if err != nil {
-		return DumpResult{Reason: err.Error()}, err
+		return DumpResult{Reason: err.Error(), Failure: DumpFailureTransport}, err
 	}
 	sent, err := conn.Send(request)
 	if err != nil {
-		return DumpResult{Reason: err.Error()}, err
+		return DumpResult{Reason: err.Error(), Failure: DumpFailureTransport}, err
 	}
 	result := DumpResult{}
 	buffer := make([]byte, maxConntrackDatagram)
-	fail := func(reason string, cause error) (DumpResult, error) {
-		result.Reason = reason
+	fail := func(code DumpFailure, reason string, cause error) (DumpResult, error) {
+		result.Reason, result.Failure = reason, code
 		return result, cause
 	}
 	for {
 		if err := ctx.Err(); err != nil {
-			return fail(err.Error(), ErrDumpIncomplete)
+			return fail(DumpFailureTimeout, err.Error(), ErrDumpIncomplete)
 		}
 		messages, wireBytes, err := readNetlinkDatagram(ctx, conn, buffer)
 		if isReadTimeout(err) && ctx.Err() == nil {
 			continue
 		}
 		if err != nil {
-			return fail(err.Error(), fmt.Errorf("%w: %v", ErrDumpIncomplete, err))
+			code := DumpFailureTransport
+			if ctx.Err() != nil {
+				code = DumpFailureTimeout
+			} else if errors.Is(err, ErrDumpIncomplete) {
+				code = DumpFailureMalformed
+			}
+			return fail(code, err.Error(), fmt.Errorf("%w: %v", ErrDumpIncomplete, err))
 		}
 		if result.Bytes+int64(wireBytes) > limits.MaxBytes {
-			return fail("wire byte limit", ErrDumpIncomplete)
+			return fail(DumpFailureByteLimit, "wire byte limit", ErrDumpIncomplete)
 		}
 		result.Bytes += int64(wireBytes)
 		for _, msg := range messages {
 			if msg.Header.Sequence != sent.Header.Sequence ||
 				msg.Header.PID != 0 && msg.Header.PID != sent.Header.PID ||
 				msg.Header.Flags&netlink.DumpInterrupted != 0 {
-				return fail("sequence/PID mismatch or interrupted dump", ErrDumpIncomplete)
+				return fail(DumpFailureInterrupted, "sequence/PID mismatch or interrupted dump", ErrDumpIncomplete)
 			}
 			switch msg.Header.Type {
 			case netlink.Done:
 				if err := netlinkStatus(msg.Data); err != nil {
-					return fail(err.Error(), ErrDumpIncomplete)
+					return fail(DumpFailureInterrupted, err.Error(), ErrDumpIncomplete)
 				}
 				result.Complete = true
 				return result, nil
 			case netlink.Error:
 				if err := netlinkStatus(msg.Data); err != nil {
-					return fail(err.Error(), ErrDumpIncomplete)
+					return fail(DumpFailureInterrupted, err.Error(), ErrDumpIncomplete)
 				}
 				continue
 			case netlink.Overrun:
-				return fail("netlink overrun", ErrDumpIncomplete)
+				return fail(DumpFailureInterrupted, "netlink overrun", ErrDumpIncomplete)
 			case netlink.Noop:
 				continue
 			}
 			if result.Records >= limits.MaxRecords {
-				return fail("record limit", ErrDumpIncomplete)
+				return fail(DumpFailureRecordLimit, "record limit", ErrDumpIncomplete)
 			}
 			record, _, err := decodeConntrackMessage(msg, networkNS, bootID)
 			if err != nil {
-				return fail(err.Error(), fmt.Errorf("%w: %v", ErrDumpIncomplete, err))
+				return fail(DumpFailureMalformed, err.Error(), fmt.Errorf("%w: %v", ErrDumpIncomplete, err))
 			}
 			if err := visit(record); err != nil {
-				return fail(err.Error(), err)
+				return fail(DumpFailureConsumer, err.Error(), err)
 			}
 			result.Records++
 		}

@@ -26,6 +26,7 @@ import (
 	"github.com/kltngfw/ngfw/internal/inspection"
 	"github.com/kltngfw/ngfw/internal/inspection/eve"
 	sensorpkg "github.com/kltngfw/ngfw/internal/inspection/sensor"
+	"github.com/kltngfw/ngfw/internal/runtimemetrics"
 	"github.com/kltngfw/ngfw/internal/session"
 )
 
@@ -59,6 +60,14 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	stopMetrics, metricsErr := runtimemetrics.Start(ctx, os.Getenv("NGFW_RUNTIME_METRICS_PATH"), func(err error) {
+		logger.Warn("runtime metrics export failed", "error", err)
+	})
+	if metricsErr != nil {
+		logger.Error("runtime metrics configuration failed", "error", metricsErr)
+		os.Exit(1)
+	}
+	defer stopMetrics()
 
 	network := dataplane.NewNetworkReconciler(dataplane.NewExecIPCommandRunner(os.Getenv("NGFW_IP_BINARY")))
 	nftables := dataplane.NewNftRunner(os.Getenv("NGFW_NFT_BINARY"))

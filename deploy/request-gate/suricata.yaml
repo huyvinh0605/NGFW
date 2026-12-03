@@ -9,6 +9,19 @@ rule-files:
   - request-gate.rules
 stream:
   inline: no
+  reassembly:
+    depth: 8mb
+app-layer:
+  protocols:
+    http:
+      enabled: yes
+      libhtp:
+        default-config:
+          personality: IDS
+          request-body-limit: 4mb
+          request-body-minimal-inspect-size: 4mb
+          request-body-inspect-window: 4mb
+          randomize-inspection-sizes: no
 outputs:
   - eve-log:
       enabled: yes

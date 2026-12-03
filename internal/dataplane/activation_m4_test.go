@@ -235,7 +235,7 @@ func TestLegacySnapshotStillVerifiesAfterM4Upgrade(t *testing.T) {
 	}
 	snapshot.Schema = 1
 	snapshot.ProxyPlan = nil
-	legacy, err := CompileM3Bundle(value, snapshot.M2Options, snapshot.InspectionPlan)
+	legacy, err := compileM3BundleForSchema(value, snapshot.M2Options, snapshot.InspectionPlan, snapshot.Schema)
 	if err != nil {
 		t.Fatal(err)
 	}

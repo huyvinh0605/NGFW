@@ -3,27 +3,29 @@ package domain
 // RequestGateConfig is the policy-visible M4 configuration. Artifact paths,
 // CA keys and Suricata control sockets remain deployment settings.
 type RequestGateConfig struct {
-	Enabled                  bool   `json:"enabled"`
-	ListenHTTPPort           int    `json:"listen_http_port"`
-	ListenHTTPSPort          int    `json:"listen_https_port"`
-	RulesetID                string `json:"ruleset_id"`
-	WorkerCount              int    `json:"worker_count"`
-	QueueItems               int    `json:"queue_items"`
-	QueueBytes               int    `json:"queue_bytes"`
-	MaxConcurrentRequests    int    `json:"max_concurrent_requests"`
-	MaxPerClientRequests     int    `json:"max_per_client_requests"`
-	MaxHTTP2Streams          int    `json:"max_http2_streams"`
-	MaxHeaderBytes           int    `json:"max_header_bytes"`
-	MaxHeaderCount           int    `json:"max_header_count"`
-	MaxURLBytes              int    `json:"max_url_bytes"`
-	MaxRawBodyBytes          int    `json:"max_raw_body_bytes"`
-	MaxDecompressedBodyBytes int    `json:"max_decompressed_body_bytes"`
-	MaxDecompressionRatio    int    `json:"max_decompression_ratio"`
-	RequestTimeoutMillis     int    `json:"request_timeout_ms"`
-	ClientHelloBytes         int    `json:"client_hello_bytes"`
-	ClientHelloTimeoutMillis int    `json:"client_hello_timeout_ms"`
-	LeafCacheEntries         int    `json:"leaf_cache_entries"`
-	LeafCacheTTLSeconds      int    `json:"leaf_cache_ttl_seconds"`
+	Enabled                   bool   `json:"enabled"`
+	ListenHTTPPort            int    `json:"listen_http_port"`
+	ListenHTTPSPort           int    `json:"listen_https_port"`
+	RulesetID                 string `json:"ruleset_id"`
+	WorkerCount               int    `json:"worker_count"`
+	QueueItems                int    `json:"queue_items"`
+	QueueBytes                int    `json:"queue_bytes"`
+	MaxConcurrentRequests     int    `json:"max_concurrent_requests"`
+	MaxPerClientRequests      int    `json:"max_per_client_requests"`
+	MaxHTTP2Streams           int    `json:"max_http2_streams"`
+	MaxHeldHTTPBytes          int    `json:"max_held_http_bytes,omitempty"`
+	MaxHeldHTTPBytesPerClient int    `json:"max_held_http_bytes_per_client,omitempty"`
+	MaxHeaderBytes            int    `json:"max_header_bytes"`
+	MaxHeaderCount            int    `json:"max_header_count"`
+	MaxURLBytes               int    `json:"max_url_bytes"`
+	MaxRawBodyBytes           int    `json:"max_raw_body_bytes"`
+	MaxDecompressedBodyBytes  int    `json:"max_decompressed_body_bytes"`
+	MaxDecompressionRatio     int    `json:"max_decompression_ratio"`
+	RequestTimeoutMillis      int    `json:"request_timeout_ms"`
+	ClientHelloBytes          int    `json:"client_hello_bytes"`
+	ClientHelloTimeoutMillis  int    `json:"client_hello_timeout_ms"`
+	LeafCacheEntries          int    `json:"leaf_cache_entries"`
+	LeafCacheTTLSeconds       int    `json:"leaf_cache_ttl_seconds"`
 }
 
 type RequestGateProfile struct {
@@ -60,6 +62,7 @@ func DefaultRequestGateConfig() RequestGateConfig {
 	return RequestGateConfig{
 		ListenHTTPPort: 18080, ListenHTTPSPort: 18443, RulesetID: "m4-builtin-v1",
 		WorkerCount: 2, QueueItems: 256, QueueBytes: 4 << 20,
+		MaxHeldHTTPBytes: 32 << 20, MaxHeldHTTPBytesPerClient: 8 << 20,
 		MaxConcurrentRequests: 128, MaxPerClientRequests: 32, MaxHTTP2Streams: 64,
 		MaxHeaderBytes: 32 << 10, MaxHeaderCount: 64, MaxURLBytes: 8 << 10,
 		MaxRawBodyBytes: 64 << 10, MaxDecompressedBodyBytes: 256 << 10,
@@ -133,7 +136,20 @@ func (g RequestGateConfig) WithDefaults() RequestGateConfig {
 	if g.LeafCacheTTLSeconds == 0 {
 		g.LeafCacheTTLSeconds = d.LeafCacheTTLSeconds
 	}
+	minimum := g.MinimumHeldRequestBytes()
+	if g.MaxHeldHTTPBytesPerClient == 0 {
+		g.MaxHeldHTTPBytesPerClient = max(d.MaxHeldHTTPBytesPerClient, minimum)
+	}
+	if g.MaxHeldHTTPBytes == 0 {
+		g.MaxHeldHTTPBytes = max(d.MaxHeldHTTPBytes, g.MaxHeldHTTPBytesPerClient)
+	}
 	return g
+}
+
+// MinimumHeldRequestBytes includes raw growth, detached HTTP views, decoder
+// growth and conservative header/codec scratch for one maximum request.
+func (g RequestGateConfig) MinimumHeldRequestBytes() int {
+	return 4*(g.MaxRawBodyBytes+1) + 2*g.MaxDecompressedBodyBytes + 2*g.MaxHeaderBytes + g.MaxHeaderCount*128 + (160 << 10)
 }
 
 func EffectiveRequestGateConfig(c Config) RequestGateConfig {

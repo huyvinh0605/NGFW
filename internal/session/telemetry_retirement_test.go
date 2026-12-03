@@ -31,11 +31,15 @@ func TestTelemetryRetirementIdentityAndCleanup(t *testing.T) {
 	if _, _, err := s.Apply(record, now.Add(10*time.Minute)); !errors.Is(err, ErrTelemetryRetired) {
 		t.Fatalf("sparse update was not suppressed: %v", err)
 	}
-	s.ReconcileMissing([]domain.ConntrackIdentity{record.Identity}, now.Add(time.Second), now.Add(2*time.Second), "dump")
+	token := s.ObservationTokens()[0]
+	s.ObserveRetirement(record.Identity)
+	if s.ObservationCurrent(token) {
+		t.Fatal("positive observation left an old absence token valid")
+	}
 	if len(s.retiredTelemetry) != 1 {
 		t.Fatal("present retirement fence removed by dump")
 	}
-	s.ReconcileMissing(nil, now.Add(3*time.Second), now.Add(4*time.Second), "dump")
+	s.ConfirmMissing(s.ObservationTokens()[0], now.Add(4*time.Second))
 	if _, _, err := s.Apply(record, now.Add(5*time.Second)); !errors.Is(err, ErrTelemetryRetired) {
 		t.Fatal("delayed update after a missing dump recreated a session")
 	}

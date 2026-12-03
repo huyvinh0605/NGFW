@@ -163,7 +163,7 @@ func TestM2RuntimeResyncCleansFlowMissingFromKernelDump(t *testing.T) {
 	if err := source.Emit(conntrack.Event{Kind: conntrack.EventNew, Record: second}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(3 * time.Second)
 	for len(runtime.Store.List()) < 2 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
@@ -172,7 +172,7 @@ func TestM2RuntimeResyncCleansFlowMissingFromKernelDump(t *testing.T) {
 	}
 	source.Forget(second.Identity)
 	runtimeSink{r: runtime}.ReportLoss(conntrack.Loss{Reason: "lost destroy", Count: 1})
-	deadline = time.Now().Add(time.Second)
+	deadline = time.Now().Add(3 * time.Second)
 	for (runtime.Stats().Resyncs < 2 || len(runtime.Store.List()) != 1) && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}

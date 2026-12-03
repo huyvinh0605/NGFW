@@ -231,9 +231,18 @@ func (r *Reader) Run(ctx context.Context, sink inspection.ObservationSink) error
 }
 
 func (r *Reader) consumeAvailable(current OpenedFile, generation string, offset *int64, size int64, sink inspection.ObservationSink) (bool, error) {
+	if *offset >= size {
+		return false, nil
+	}
+	if _, err := current.Seek(*offset, io.SeekStart); err != nil {
+		r.setHealth("DEGRADED", err.Error(), nil)
+		return false, err
+	}
+	reader := bufio.NewReaderSize(current, 4096)
 	progressed := false
 	for *offset < size {
-		line, start, end, tooLarge, complete, readErr := readCompleteLine(current, *offset, r.LineBytes)
+		start := *offset
+		line, end, tooLarge, complete, readErr := readCompleteLine(reader, start, r.LineBytes)
 		if readErr != nil {
 			r.setHealth("DEGRADED", readErr.Error(), nil)
 			return progressed, readErr
@@ -268,7 +277,6 @@ func (r *Reader) consumeAvailable(current OpenedFile, generation string, offset 
 					obs.Kind = "discovery"
 				}
 			}
-			obs.ID = EventID(position, line)
 			if !sink.TrySubmit(obs) {
 				r.queueDrop.Add(1)
 				r.setHealth("DEGRADED", "observation queue full", nil)
@@ -309,20 +317,24 @@ func readSensorEpoch(path string) (string, error) {
 	return epoch, nil
 }
 
-func readCompleteLine(file OpenedFile, offset int64, max int) (line []byte, start, end int64, tooLarge, complete bool, err error) {
-	if _, err = file.Seek(offset, io.SeekStart); err != nil {
-		return nil, offset, offset, false, false, err
-	}
-	start = offset
-	reader := bufio.NewReaderSize(file, 4096)
-	collected := make([]byte, 0, 4096)
+func readCompleteLine(reader *bufio.Reader, start int64, max int) ([]byte, int64, bool, bool, error) {
+	offset := start
+	var collected []byte
+	tooLarge := false
 	for {
 		fragment, readErr := reader.ReadSlice('\n')
 		offset += int64(len(fragment))
-		if len(collected)+len(fragment) > max {
-			tooLarge = true
-		} else if !tooLarge {
-			collected = append(collected, fragment...)
+		if !tooLarge {
+			switch {
+			case len(fragment) > max-len(collected):
+				tooLarge = true
+				collected = nil
+			case readErr == nil && len(collected) == 0:
+				// The caller parses this view before reading the next record.
+				collected = fragment
+			default:
+				collected = append(collected, fragment...)
+			}
 		}
 		if readErr == nil {
 			if len(collected) > 0 && collected[len(collected)-1] == '\n' {
@@ -331,14 +343,14 @@ func readCompleteLine(file OpenedFile, offset int64, max int) (line []byte, star
 			if len(collected) > 0 && collected[len(collected)-1] == '\r' {
 				collected = collected[:len(collected)-1]
 			}
-			return collected, start, offset, tooLarge, true, nil
+			return collected, offset, tooLarge, true, nil
 		}
 		if errors.Is(readErr, bufio.ErrBufferFull) {
 			continue
 		}
 		if errors.Is(readErr, io.EOF) {
-			return nil, start, start, false, false, nil
+			return nil, start, false, false, nil
 		}
-		return nil, start, offset, tooLarge, false, readErr
+		return nil, offset, tooLarge, false, readErr
 	}
 }

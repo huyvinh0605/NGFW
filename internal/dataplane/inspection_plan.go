@@ -3,6 +3,7 @@ package dataplane
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/kltngfw/ngfw/internal/connectivity"
@@ -57,6 +58,12 @@ func CompileInspectionPlan(c domain.Config, program connectivity.Program) (Inspe
 }
 
 func RenderInspectionRules(plan InspectionPlan, c domain.Config) (string, error) {
+	return renderInspectionRules(plan, c, false)
+}
+
+// Snapshot schemas 1–3 bind the original nft text, including per-service rules
+// and the two separate IDS statements.
+func renderInspectionRules(plan InspectionPlan, c domain.Config, legacy bool) (string, error) {
 	var builder strings.Builder
 	builder.WriteString("flush chain inet ngfw_inspection inspect\n")
 	if !plan.Enabled {
@@ -73,22 +80,20 @@ func RenderInspectionRules(plan InspectionPlan, c domain.Config) (string, error)
 		sort.Strings(managementInterfaces)
 	}
 	for _, entry := range plan.Rules {
-		forward, err := renderInspectionDirection(entry.Policy, entry.Selection, zones, managementInterfaces, false)
-		if err != nil {
-			return "", err
-		}
-		reverse, err := renderInspectionDirection(entry.Policy, entry.Selection, zones, managementInterfaces, true)
-		if err != nil {
-			return "", err
-		}
-		for _, line := range append(forward, reverse...) {
-			builder.WriteString("add rule inet ngfw_inspection inspect " + line + "\n")
+		for _, reverse := range [...]bool{false, true} {
+			lines, err := renderInspectionDirection(entry.Policy, entry.Selection, zones, managementInterfaces, reverse, legacy)
+			if err != nil {
+				return "", err
+			}
+			for _, line := range lines {
+				builder.WriteString("add rule inet ngfw_inspection inspect " + line + "\n")
+			}
 		}
 	}
 	return builder.String(), nil
 }
 
-func renderInspectionDirection(policy domain.SecurityPolicy, selection connectivity.InspectionSelection, zones map[string][]string, managementInterfaces []string, reverse bool) ([]string, error) {
+func renderInspectionDirection(policy domain.SecurityPolicy, selection connectivity.InspectionSelection, zones map[string][]string, managementInterfaces []string, reverse, legacy bool) ([]string, error) {
 	base := []string{}
 	if len(managementInterfaces) > 0 {
 		base = append(base, "iifname != "+quoteSet(managementInterfaces), "oifname != "+quoteSet(managementInterfaces))
@@ -120,33 +125,36 @@ func renderInspectionDirection(policy domain.SecurityPolicy, selection connectiv
 		}
 		base = append(base, "ip daddr "+valueOrSet(values, false))
 	}
-	services := policy.Services
-	if len(services) == 0 {
-		services = []string{""}
+	services := groupInspectionServices
+	if legacy {
+		services = legacyInspectionServices
 	}
-	lines := make([]string, 0, len(services)*2)
-	for _, service := range services {
+	expressions, err := services(policy.Services, reverse)
+	if err != nil {
+		return nil, err
+	}
+	direction := "original"
+	if reverse {
+		direction = "reply"
+	}
+	comment := fmt.Sprintf(`comment "m3:%s:%s"`, policy.ID, direction)
+	lines := make([]string, 0, len(expressions)*2)
+	for _, expression := range expressions {
 		parts := append([]string(nil), base...)
-		if service != "" {
-			var expression string
-			var err error
-			if reverse {
-				expression, err = reverseServiceExpression(service)
-			} else {
-				expression, err = serviceExpression(service)
-			}
-			if err != nil {
-				return nil, err
-			}
+		if expression != "" {
 			parts = append(parts, expression)
 		}
-		comment := fmt.Sprintf(`comment "m3:%s:%s"`, policy.ID, map[bool]string{true: "reply", false: "original"}[reverse])
 		switch selection.Mode {
 		case domain.InspectionModeIDS:
 			// An explicit zero snaplen sets NF_LOG_F_COPY_LEN and copies no
 			// packet bytes. IDS needs the packet payload for stream/App-ID.
-			lines = append(lines, strings.Join(append(parts, "counter", "log group 100 snaplen 65535 queue-threshold 1", comment), " "))
-			lines = append(lines, strings.Join(append(parts, "counter", "accept", comment), " "))
+			const logPacket = "log group 100 snaplen 65535 queue-threshold 1"
+			if legacy {
+				lines = append(lines, strings.Join(append(parts, "counter", logPacket, comment), " "))
+				lines = append(lines, strings.Join(append(parts, "counter", "accept", comment), " "))
+			} else {
+				lines = append(lines, strings.Join(append(parts, "counter", logPacket, "accept", comment), " "))
+			}
 		case domain.InspectionModeIPS:
 			withLease := append(append([]string(nil), parts...), "meta nfproto . meta l4proto @ips_ready", "counter", "queue num 100 bypass", comment)
 			lines = append(lines, strings.Join(withLease, " "))
@@ -156,4 +164,100 @@ func renderInspectionDirection(policy domain.SecurityPolicy, selection connectiv
 		}
 	}
 	return lines, nil
+}
+
+func legacyInspectionServices(services []string, reverse bool) ([]string, error) {
+	if len(services) == 0 {
+		return []string{""}, nil
+	}
+	render := serviceExpression
+	if reverse {
+		render = reverseServiceExpression
+	}
+	expressions := make([]string, 0, len(services))
+	for _, service := range services {
+		if service == "" {
+			expressions = append(expressions, "")
+			continue
+		}
+		expression, err := render(service)
+		if err != nil {
+			return nil, err
+		}
+		expressions = append(expressions, expression)
+	}
+	return expressions, nil
+}
+
+const maxInspectionPortSetRanges = 64
+
+func groupInspectionServices(services []string, reverse bool) ([]string, error) {
+	if len(services) == 0 {
+		return []string{""}, nil
+	}
+	protocols := make([]string, 0, 4)
+	portsByProtocol := make(map[string][]connectivity.PortRange)
+	for _, value := range services {
+		service, err := domain.ParseServiceSelector(value)
+		if err != nil {
+			return nil, err
+		}
+		ports, exists := portsByProtocol[service.Protocol]
+		if !exists {
+			protocols = append(protocols, service.Protocol)
+		}
+		if !service.AllPorts {
+			ports = append(ports, connectivity.PortRange{First: service.First, Last: service.Last})
+		}
+		portsByProtocol[service.Protocol] = ports
+	}
+	field := " dport "
+	if reverse {
+		field = " sport "
+	}
+	expressions := make([]string, 0, len(protocols))
+	for _, protocol := range protocols {
+		ports := portsByProtocol[protocol]
+		if len(ports) == 0 {
+			expressions = append(expressions, "meta l4proto "+protocol)
+			continue
+		}
+		ports = mergeInspectionPortRanges(ports)
+		for start := 0; start < len(ports); start += maxInspectionPortSetRanges {
+			chunk := ports[start:min(start+maxInspectionPortSetRanges, len(ports))]
+			expressions = append(expressions, protocol+field+renderInspectionPorts(chunk))
+		}
+	}
+	return expressions, nil
+}
+
+func mergeInspectionPortRanges(ports []connectivity.PortRange) []connectivity.PortRange {
+	sort.Slice(ports, func(i, j int) bool {
+		if ports[i].First == ports[j].First {
+			return ports[i].Last < ports[j].Last
+		}
+		return ports[i].First < ports[j].First
+	})
+	merged := ports[:1]
+	for _, port := range ports[1:] {
+		current := &merged[len(merged)-1]
+		if int(port.First) > int(current.Last)+1 {
+			merged = append(merged, port)
+		} else if port.Last > current.Last {
+			current.Last = port.Last
+		}
+	}
+	return merged
+}
+
+func renderInspectionPorts(ports []connectivity.PortRange) string {
+	values := make([]string, 0, len(ports))
+	for _, port := range ports {
+		value := strconv.Itoa(int(port.First))
+		if port.Last != port.First {
+			value += "-" + strconv.Itoa(int(port.Last))
+		}
+		values = append(values, value)
+	}
+	return valueOrSet(values, false)
 }

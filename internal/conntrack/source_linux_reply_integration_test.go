@@ -86,3 +86,33 @@ func TestLinuxSourceReplyLookupFollowsDNAT(t *testing.T) {
 		t.Logf("real DNAT zone %d CT ID %d: %s -> reply %s", zone, got.Identity.ID, got.Identity.Original, reply)
 	}
 }
+
+func TestLinuxKernelMetricsInIsolatedNamespace(t *testing.T) {
+	if os.Getenv("NGFW_CONNTRACK_REPLY_TEST") != "1" {
+		t.Skip("requires explicit isolated network namespace run")
+	}
+	current, err := os.Readlink("/proc/self/ns/net")
+	initial, hostErr := os.Readlink("/proc/1/ns/net")
+	if err != nil || hostErr != nil || current == initial {
+		t.Fatal("kernel metrics test requires an isolated network namespace")
+	}
+	source, err := NewLinuxSource("metrics-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	sample := source.KernelMetrics(ctx)
+	if sample.Count == nil || sample.Max == nil || *sample.Max == 0 || sample.BootID == "" || sample.Namespace != "metrics-test" {
+		t.Fatalf("incomplete sysctl sample: %+v", sample)
+	}
+	if len(sample.CPUs) == 0 {
+		t.Fatal("kernel did not return per-CPU data")
+	}
+	for cpu, counters := range sample.CPUs {
+		if counters.InsertFailed == nil || counters.Drop == nil || counters.EarlyDrop == nil {
+			t.Fatalf("CPU %d omitted conntrack counters: %+v", cpu, counters)
+		}
+	}
+}

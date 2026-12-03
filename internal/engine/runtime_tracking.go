@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"net"
 	"net/netip"
 	"time"
@@ -52,7 +53,10 @@ func (r *Runtime) refreshHostAddresses() {
 		}
 	}
 	r.mu.Lock()
-	r.hostAddresses = observed
+	if !maps.Equal(r.hostAddresses, observed) {
+		r.hostAddresses = observed
+		r.hostAddressGeneration++
+	}
 	r.mu.Unlock()
 }
 

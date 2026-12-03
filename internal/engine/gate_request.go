@@ -386,6 +386,7 @@ func (service *GateService) EvaluateRequest(ctx context.Context, input domain.Pr
 		service.storeGateDecision(request, input.Inspection, decision)
 		return decision, nil
 	}
+	validRuleset := input.Inspection.RulesetID == plan.RulesetID && service.gateRulesetMatches(fresh.ConfigGeneration, input.Inspection.RulesetHash)
 	if input.Inspection.ErrorCode == "GATE_REQUEST_MALFORMED" {
 		decision.Coverage = domain.RequestCoverageUnavailable
 		decision.HTTPStatus, decision.ReasonCode = 400, "GATE_REQUEST_MALFORMED"
@@ -395,7 +396,7 @@ func (service *GateService) EvaluateRequest(ctx context.Context, input domain.Pr
 		if plan.FailMode == domain.GateFailOpen && plan.EncodingAction == "ALLOW_PARTIAL" {
 			decision.Verdict, decision.HTTPStatus = domain.RequestAllow, 0
 		}
-	} else if input.Inspection.Completed && (input.Inspection.Coverage == domain.CoverageComplete || input.Inspection.Coverage == domain.RequestCoveragePartial) && input.Inspection.ErrorCode == "" && hasBlockingGateAlert(input.Inspection.Alerts, input.Inspection.RulesetID) {
+	} else if validRuleset && input.Inspection.Completed && (input.Inspection.Coverage == domain.CoverageComplete || input.Inspection.Coverage == domain.RequestCoveragePartial) && input.Inspection.ErrorCode == "" && hasBlockingGateAlert(input.Inspection.Alerts, input.Inspection.RulesetID) {
 		decision.Coverage = input.Inspection.Coverage
 		decision.HTTPStatus, decision.ReasonCode = 403, "GATE_SIGNATURE_BLOCK"
 	} else if request.Truncated || input.Inspection.ErrorCode == "GATE_DECOMPRESSION_LIMIT" {
@@ -407,7 +408,7 @@ func (service *GateService) EvaluateRequest(ctx context.Context, input domain.Pr
 		if plan.FailMode == domain.GateFailOpen && plan.OversizeAction == "ALLOW_PARTIAL" {
 			decision.Verdict, decision.HTTPStatus = domain.RequestAllow, 0
 		}
-	} else if input.Inspection.RulesetID != plan.RulesetID {
+	} else if !validRuleset {
 		decision.Coverage = domain.RequestCoverageUnavailable
 		decision.ReasonCode = "GATE_SENSOR_UNAVAILABLE"
 		failed := applyGateFailure(decision, plan.FailMode)
@@ -514,4 +515,14 @@ func stableInspectionFailure(code string) string {
 	default:
 		return "GATE_SENSOR_UNAVAILABLE"
 	}
+}
+
+// ActivationArtifacts is pinned by the dataplane generation. A recovered
+// detector cannot authorize a COMPLETE result from an older rule artifact.
+func (service *GateService) gateRulesetMatches(generation uint64, hash string) bool {
+	if service.ActivationArtifacts == nil {
+		return true
+	}
+	expected := service.ActivationArtifacts(generation).RulesetHash
+	return expected != "" && hash == expected
 }

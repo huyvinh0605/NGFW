@@ -56,3 +56,35 @@ func TestOuterJournalAuthenticatesExactLegacySnapshots(t *testing.T) {
 		t.Fatal("corrupt rollback accepted")
 	}
 }
+
+func TestOuterJournalKeepsM5V3IdentityWithV4Target(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "dataplane", "testdata", "activation-schema3-m5.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before dataplane.ActivationSnapshot
+	if err := json.Unmarshal(raw, &before); err != nil {
+		t.Fatal(err)
+	}
+	target := before.Config
+	target.MaxSessions++
+	after, _, _, err := dataplane.PrepareNetworkServicesActivation(target, before.Generation+1, before.M2Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := Journal{Path: filepath.Join(privateTempDir(t), "activation.json")}
+	record := ActivationRecord{Schema: 1, PreviousGeneration: before.Generation, TargetGeneration: after.Generation,
+		PreviousConfig: before.Config, TargetConfig: target, PreviousDataplane: before, TargetDataplane: after,
+		WrittenAt: time.Now().UTC()}
+	for _, phase := range []string{"PREPARED", "APPLIED"} {
+		record.Phase = phase
+		if err := journal.Save(record); err != nil {
+			t.Fatalf("save %s: %v", phase, err)
+		}
+		saved, exists, err := journal.Load()
+		if err != nil || !exists || saved.PreviousDataplane.Schema != 3 || saved.TargetDataplane.Schema != 4 ||
+			saved.PreviousDataplane.ArtifactHash != before.ArtifactHash || saved.PreviousDataplane.StaticRulesetHash != before.StaticRulesetHash {
+			t.Fatalf("journal lost the previous activation identity in %s: %v", phase, err)
+		}
+	}
+}

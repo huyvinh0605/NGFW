@@ -36,7 +36,9 @@ func DecodeGateBody(ctx context.Context, encoding string, raw []byte, rawTruncat
 		if len(raw) > maxDecodedBytes {
 			return nil, ErrGateDecompressionLimit
 		}
-		return append([]byte(nil), raw...), nil
+		result := make([]byte, len(raw))
+		copy(result, raw)
+		return result, nil
 	}
 	var decoder io.ReadCloser
 	var err error
@@ -67,7 +69,17 @@ func DecodeGateBody(ctx context.Context, encoding string, raw []byte, rawTruncat
 			return nil, ErrGateDecompressionLimit
 		}
 		read, readErr := decoder.Read(chunk[:min(len(chunk), remaining)])
-		result = append(result, chunk[:read]...)
+		if read > cap(result)-len(result) {
+			// Keep both the old and new backing arrays within the gate's
+			// two-buffer reservation, including the over-limit sentinel.
+			capacity := min(max(2*cap(result), len(result)+read), maximum+1)
+			next := make([]byte, len(result), capacity)
+			copy(next, result)
+			result = next
+		}
+		previous := len(result)
+		result = result[:previous+read]
+		copy(result[previous:], chunk[:read])
 		if len(result) > maximum {
 			return nil, ErrGateDecompressionLimit
 		}

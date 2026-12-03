@@ -4,10 +4,13 @@ import { formatEndpoint } from "./eventData";
 import { retainSessionUpdates, sessionUpdatePage, updateFieldNames, updateValue, type SessionDelta } from "./sessionUpdates";
 import type { Session } from "./types";
 
+type CounterKey = "bytesUp" | "bytesDown" | "packetsUp" | "packetsDown";
+
 export type SessionSample = {
   at: number; state: string; source: string; destination: string; kind: string; started: string;
   application: string; policy: string; decision: string; inspection: string;
   counters: boolean; bytesUp: number; bytesDown: number; packetsUp: number; packetsDown: number;
+  availability?: Record<CounterKey, boolean>;
 };
 
 // Current/previous samples are separate from the short-lived sparse updates.
@@ -17,11 +20,21 @@ export function sessionSample(s: Session, at: number): SessionSample {
     kind: s.connection_type ?? "Unavailable", started: s.start_time, application: s.application_available ? s.application : "Unavailable",
     policy: s.policy_id || "—", decision: s.decision || s.decision_status,
     inspection: s.inspection ? `${s.inspection.mode} · ${s.inspection.state}` : "Unavailable",
-    counters: s.counters_available, bytesUp: s.bytes_up, bytesDown: s.bytes_down, packetsUp: s.packets_up, packetsDown: s.packets_down };
+    counters: s.counters_available, bytesUp: s.bytes_up, bytesDown: s.bytes_down, packetsUp: s.packets_up, packetsDown: s.packets_down,
+    availability: {
+      bytesUp: s.counter_availability?.bytes_up ?? s.counters_available,
+      bytesDown: s.counter_availability?.bytes_down ?? s.counters_available,
+      packetsUp: s.counter_availability?.packets_up ?? s.counters_available,
+      packetsDown: s.counter_availability?.packets_down ?? s.counters_available,
+    } };
 }
 
-export function counterChange(current: SessionSample, previous: SessionSample | null, key: "bytesUp" | "bytesDown" | "packetsUp" | "packetsDown"): string {
-  if (!current.counters || !previous?.counters) return "—";
+function counterAvailable(sample: SessionSample | null, key: CounterKey): boolean {
+  return sample?.availability?.[key] ?? sample?.counters ?? false;
+}
+
+export function counterChange(current: SessionSample, previous: SessionSample | null, key: CounterKey): string {
+  if (!previous || !counterAvailable(current, key) || !counterAvailable(previous, key)) return "—";
   const delta = current[key] - previous[key];
   if (delta < 0) return "Bộ đếm thay đổi mốc";
   return `+${delta.toLocaleString("vi-VN")}`;
@@ -99,7 +112,7 @@ export function SessionWatch({ sessionID, onStop }: { sessionID: string; onStop:
     {current && <><p className="muted">{paused ? "Đang tạm dừng" : missing ? "Không còn dữ liệu hiện tại" : error ? "Đọc bị lỗi" : "Đang theo dõi"} · mẫu mới nhất {time(current.at)}{previous ? ` · cách mẫu trước ${((current.at - previous.at) / 1000).toFixed(1)} giây` : ""}</p>
       <div className="table-scroll"><table><thead><tr><th>Trường</th><th>Mẫu trước {previous ? time(previous.at) : ""}</th><th>Mẫu mới nhất {time(current.at)}</th><th>Chênh lệch</th></tr></thead><tbody>
         {fields.map(([label, key]) => <tr key={key} className={previous && previous[key] !== current[key] ? "session-field-changed" : undefined}><td>{label}</td><td>{previous?.[key] ?? "—"}</td><td>{current[key]}</td><td>{previous && previous[key] !== current[key] ? "Đã thay đổi" : "—"}</td></tr>)}
-        {counters.map(([label, key]) => <tr key={key} className={previous?.counters && current.counters && previous[key] !== current[key] ? "session-field-changed" : undefined}><td>{label}</td><td>{previous?.counters ? previous[key].toLocaleString("vi-VN") : "—"}</td><td>{current.counters ? current[key].toLocaleString("vi-VN") : "Unavailable"}</td><td>{counterChange(current, previous, key)}</td></tr>)}
+        {counters.map(([label, key]) => <tr key={key} className={previous && counterAvailable(previous, key) && counterAvailable(current, key) && previous[key] !== current[key] ? "session-field-changed" : undefined}><td>{label}</td><td>{previous && counterAvailable(previous, key) ? previous[key].toLocaleString("vi-VN") : "—"}</td><td>{counterAvailable(current, key) ? current[key].toLocaleString("vi-VN") : "Unavailable"}</td><td>{counterChange(current, previous, key)}</td></tr>)}
       </tbody></table></div></>}
     <div className="session-update-history" aria-label="Cập nhật còn hạn">
       <h3>{updates.length} cập nhật còn hạn · tối đa 10 giây</h3>

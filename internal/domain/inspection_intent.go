@@ -1,5 +1,12 @@
 package domain
 
+import "time"
+
+const (
+	InspectionGuardTTL      = time.Minute
+	InspectionIntentTimeout = 2 * time.Second
+)
+
 type InspectionIntentKind string
 
 const (
@@ -21,24 +28,40 @@ type InspectionIntent struct {
 }
 
 // MatchesSession fences kernel work to one incarnation and policy generation.
-// Additional metadata may advance the inspection revision while the same
-// pending install operation remains valid; a new operation or changed app
-// decision must still invalidate it.
+// Additional metadata may advance the revision while the same guard operation
+// remains valid. A different operation or app decision supersedes it.
 func (i InspectionIntent) MatchesSession(current RuntimeSession, generation uint64) bool {
 	a, b := current.Identity, i.Identity
 	if current.SessionID != i.SessionID || a.BootID != b.BootID || a.NetworkNS != b.NetworkNS || a.Zone != b.Zone || a.Family != b.Family || a.ID != b.ID || a.KernelStart != b.KernelStart || a.Original != b.Original || generation != i.Generation || current.Inspection == nil {
 		return false
 	}
 	inspection := current.Inspection
-	if inspection.Generation != i.Generation || inspection.Revision < i.ExpectedInspectionRevision {
+	if current.PolicyGeneration > i.Generation || inspection.Generation != i.Generation || inspection.Revision < i.ExpectedInspectionRevision {
 		return false
 	}
-	if i.Kind == IntentInstallAppGuard {
+	if i.Kind == IntentInstallAppGuard || i.Kind == IntentRenewAppGuard {
 		enforcement := inspection.Enforcement
-		app := inspection.Application
-		strong := !app.Conflicted && app.Source != ApplicationSourcePortHeuristic && (app.Confidence == ApplicationConfidenceHigh || app.Confidence == ApplicationConfidenceVerified)
-		return inspection.Mode == InspectionModeIPS && inspection.AppPolicyState == AppPolicyMismatch && strong &&
-			i.OperationID != "" && enforcement.OperationID == i.OperationID && enforcement.Mechanism == EnforcementNFTSessionGuard && enforcement.RequestedAction == DecisionDrop && enforcement.Status == EnforcementPending
+		expectedStatus := EnforcementPending
+		if i.Kind == IntentRenewAppGuard {
+			expectedStatus = EnforcementApplied
+		}
+		return !current.Revoked && inspection.RequiresAppGuard() &&
+			i.OperationID != "" && enforcement.OperationID == i.OperationID && enforcement.Mechanism == EnforcementNFTSessionGuard &&
+			enforcement.RequestedAction == DecisionDrop && enforcement.Status == expectedStatus
+	}
+	if i.Kind == IntentRemoveAppGuard && inspection.Enforcement.RequestedAction == DecisionAllow {
+		enforcement := inspection.Enforcement
+		return i.OperationID != "" && enforcement.OperationID == i.OperationID &&
+			enforcement.Mechanism == EnforcementNFTSessionGuard && enforcement.Status != EnforcementApplied
 	}
 	return inspection.Revision == i.ExpectedInspectionRevision
+}
+
+func (s SessionInspection) RequiresAppGuard() bool {
+	return s.Mode == InspectionModeIPS && s.AppPolicyState == AppPolicyMismatch && s.Application.HasStrongEvidence()
+}
+
+func (app ApplicationIdentity) HasStrongEvidence() bool {
+	return !app.Conflicted && app.Source != ApplicationSourcePortHeuristic &&
+		(app.Confidence == ApplicationConfidenceHigh || app.Confidence == ApplicationConfidenceVerified)
 }

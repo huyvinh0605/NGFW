@@ -10,13 +10,14 @@ export type EventMonitor = {
   events: SecurityEvent[];
   sources: Record<EventFeed, FeedStatus>;
   loading: boolean;
+  requestGate?: unknown;
   refresh: () => Promise<void>;
 };
 const emptySources = (): EventMonitor["sources"] => ({ runtime: {}, security: {}, request: {} });
 
 /** One owner for REST cursors + WS. Display pause is deliberately independent of ingestion. */
 export function useEventFeed(token: string): EventMonitor {
-  const [state, setState] = useState({ owner: token, events: [] as SecurityEvent[], sources: emptySources(), loading: false });
+  const [state, setState] = useState({ owner: token, events: [] as SecurityEvent[], sources: emptySources(), loading: false, requestGate: undefined as unknown });
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let stopped = false, busy = false, after = "0", runtimeStream = "", securityCursor = "", securityStream = "", requestAfter = "0", attempt = 0, epoch = 0;
@@ -24,7 +25,7 @@ export function useEventFeed(token: string): EventMonitor {
     const abort = new AbortController(), timers = new Set<number>(), revisions = new Set<string>(), retry = new Map<string, number>();
     const pending = new Map<string, SecurityEvent>(), retiredRuntime = new Set<string>();
     let flushTimer: number | undefined;
-    setState({ owner: token, events: [], sources: emptySources(), loading: false });
+    setState({ owner: token, events: [], sources: emptySources(), loading: false, requestGate: undefined as unknown });
     const schedule = (fn: () => void, ms: number) => {
       const id = window.setTimeout(() => { timers.delete(id); if (!stopped) fn(); }, ms);
       timers.add(id); return id;
@@ -56,12 +57,17 @@ export function useEventFeed(token: string): EventMonitor {
         `/api/v1/events?after=${runtimeAfter}&limit=200`,
         `/api/v1/security/events?limit=200${securityCursor ? `&cursor=${encodeURIComponent(securityCursor)}` : ""}`,
         `/api/v1/request-gate/evidence?after_sequence=${requestAfter}&limit=128`,
+        `/api/v1/request-gate/health`,
       ];
       try {
         const results = await Promise.allSettled(paths.map(read));
         if (stopped) return;
         const feeds: EventFeed[] = ["runtime", "security", "request"];
         results.forEach((result, i) => {
+          if (i === 3) {
+            setState(s => ({ ...s, requestGate: result.status === "fulfilled" ? record(result.value) : { unavailable: true } }));
+            return;
+          }
           const feed = feeds[i];
           try {
             if (result.status === "rejected") throw result.reason;
@@ -76,7 +82,7 @@ export function useEventFeed(token: string): EventMonitor {
               status(feed, { updated, error: undefined, hasMore: page.hasMore, stream: runtimeStream, ...(page.gap ? { gap: true } : {}) });
             } else if (feed === "security") {
               const raw = record(result.value);
-              if (!Array.isArray(raw.items)) throw new Error("Security trả danh sách không hợp lệ");
+              if (!Array.isArray(raw.items)) throw new Error("Security tráº£ danh sÃ¡ch khÃ´ng há»£p lá»‡");
               const page = normalizeThreatEventPageData(raw);
               const reset = Boolean(page.reset_required || securityStream && page.stream_id !== securityStream);
               securityStream = page.stream_id; securityCursor = page.next_cursor;
@@ -127,7 +133,7 @@ export function useEventFeed(token: string): EventMonitor {
         if (stopped) return;
         try {
           const envelope = record(JSON.parse(String(message.data)));
-          if (envelope.success !== true) { status("runtime", { error: "WebSocket runtime không cung cấp dữ liệu" }); return; }
+          if (envelope.success !== true) { status("runtime", { error: "WebSocket runtime khÃ´ng cung cáº¥p dá»¯ liá»‡u" }); return; }
           const stream = text(envelope.stream_id);
           if (stream && !changeRuntimeStream(stream)) return;
           if (["gap", "stream_reset"].includes(text(envelope.type))) { status("runtime", { gap: true }); void poll(); return; }

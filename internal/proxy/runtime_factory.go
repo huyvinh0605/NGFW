@@ -99,16 +99,36 @@ func (builder RuntimeBuilder) Start(ctx context.Context, descriptor domain.Reque
 	}
 	factory := builder.WorkerFactory
 	if factory == nil {
+		bodyBytes := max(limits.MaxRawBodyBytes, limits.MaxDecompressedBodyBytes)
+		if err := requestworker.ValidateHTTPCoverage(ctx, builder.SuricataBinary, builder.SuricataConfigPath,
+			bodyBytes, bodyBytes+limits.MaxHeaderBytes+limits.MaxURLBytes+4096); err != nil {
+			return nil, errors.New("GATE_SENSOR_COVERAGE_INSUFFICIENT")
+		}
 		factory, err = requestworker.ProductionFactory(requestworker.ProcessConfig{Binary: builder.SuricataBinary, ConfigPath: builder.SuricataConfigPath, RootDir: builder.WorkerRoot, DropNetworkRawCapability: builder.Transparent})
 		if err != nil {
 			return nil, errors.New("GATE_SENSOR_UNAVAILABLE")
 		}
 	}
 	runtimeCtx, cancel := context.WithCancel(ctx)
+	verifiedFactory := func(ctx context.Context, id int) (requestworker.Session, error) {
+		if builder.WorkerFactory == nil {
+			rules, ruleErr := boundedArtifact(builder.RulesetPath)
+			config, configErr := boundedArtifact(builder.SuricataConfigPath)
+			if ruleErr != nil || configErr != nil {
+				return nil, errors.New("GATE_RULESET_UNAVAILABLE")
+			}
+			ruleSum, configSum := sha256.Sum256(rules), sha256.Sum256(config)
+			if hex.EncodeToString(ruleSum[:]) != artifacts.RulesetHash || hex.EncodeToString(configSum[:]) != artifacts.WorkerConfigHash {
+				return nil, errors.New("GATE_RULESET_UNAVAILABLE")
+			}
+		}
+		return factory(ctx, id)
+	}
 	pool, err := requestworker.New(runtimeCtx, requestworker.Config{
 		RootDir: builder.WorkerRoot, WorkerCount: limits.WorkerCount, QueueItems: limits.QueueItems,
 		QueueBytes: limits.QueueBytes, RequestTimeout: time.Duration(limits.RequestTimeoutMillis) * time.Millisecond,
-	}, factory)
+		RulesetID: limits.RulesetID, RulesetHash: artifacts.RulesetHash,
+	}, verifiedFactory)
 	if err != nil {
 		cancel()
 		return nil, errors.New("GATE_SENSOR_UNAVAILABLE")
@@ -194,11 +214,16 @@ func (runtime *managedProxyRuntime) Snapshot() domain.RequestGateHeartbeat {
 		Artifacts:         runtime.artifacts,
 		HTTPListenerReady: runtime.ctx.Err() == nil, HTTPSListenerReady: runtime.ctx.Err() == nil,
 		CALoaded: runtime.caLoaded, WorkersReady: workers.WorkersReady, QueueDepth: workers.QueuedItems,
+		WorkersIdle: workers.WorkersIdle, WorkersBusy: workers.WorkersBusy, WorkersRecovering: workers.WorkersRecovering,
+		HeldHTTPBytes: requests.HeldBytes, PeakHeldHTTPBytes: requests.PeakHeldBytes,
+		PCAPBytes: workers.QueuedBytes, BuilderBytes: workers.BuilderBytes, PeakPCAPBytes: workers.PeakBytes, PeakBuilderBytes: workers.PeakBuilderBytes,
 		ActiveConnections: int(connections.Active), ActiveRequests: requests.ActiveRequests, Counters: requests.Counters,
 	}
 	for name, count := range runtime.handler.Stats().Counters {
 		beat.Counters[name] += count
 	}
+	beat.Counters["worker_restarts"] = workers.Restarts
+	beat.Counters["pcap_builds"] = workers.Builds
 	beat.Counters["capacity_rejected"] += connections.CapacityRejected
 	beat.Counters["resolve_failed"], beat.Counters["handler_failed"] = connections.ResolveFailed, connections.HandlerFailed
 	if workers.WorkersReady != workers.Workers {

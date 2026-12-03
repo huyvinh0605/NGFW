@@ -1,3 +1,4 @@
+import { rememberEditableConfig } from "./editableConfig";
 import { inspectNetworkShape } from "./networkServices/model";
 import type {
   AuditEntry,
@@ -181,15 +182,49 @@ export function normalizeEventPage(value: unknown): SecurityEvent[] {
   return items.map((item, index) => normalizeEvent(item, index)).filter((item): item is SecurityEvent => item !== null);
 }
 
+function observedNumber(value: unknown, max = Infinity): number | undefined {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= max ? number : undefined;
+}
+
+function assertAvailable(record: Record<string, unknown> | null) {
+  if (stringValue(valueAt(record, "status")).toLowerCase() === "unavailable") {
+    throw new Error(stringValue(valueAt(record, "error")) || stringValue(valueAt(record, "reason")) || "Nguồn dữ liệu không khả dụng");
+  }
+}
+
 export function normalizeStats(value: unknown): Stats {
   const record = objectValue(value);
+  assertAvailable(record);
   const applications: Record<string, number> = {};
   const rawApplications = objectValue(valueAt(record, "applications"));
   for (const [name, count] of Object.entries(rawApplications ?? {})) {
     const normalized = numberValue(count, 0);
     if (name && normalized >= 0) applications[name] = normalized;
   }
+  const m2 = objectValue(valueAt(record, "m2"));
+  const conntrack = objectValue(valueAt(m2, "conntrack"));
+  const ingest = objectValue(valueAt(m2, "ingest"));
+  const resync = objectValue(valueAt(m2, "resync"));
+  const store = objectValue(valueAt(m2, "store"));
+  const optionalCount = (key: string) => {
+    const count = valueAt(conntrack, key);
+    return typeof count === "number" && Number.isFinite(count) && count >= 0 ? count : undefined;
+  };
   return {
+    m2: conntrack && ingest && resync && store ? {
+      conntrack: {
+        count: optionalCount("count"), max: optionalCount("max"), insert_failed: optionalCount("insert_failed"),
+        drop: optionalCount("drop"), early_drop: optionalCount("early_drop"), status: stringValue(valueAt(conntrack, "status")),
+      },
+      ingest: {
+        netlink_loss: numberValue(valueAt(ingest, "netlink_loss")), queue_rejected: numberValue(valueAt(ingest, "queue_rejected")),
+        ring_overwritten: numberValue(valueAt(ingest, "ring_overwritten")),
+      },
+      resync: { status: stringValue(valueAt(resync, "status")), last_complete: validTimestamp(valueAt(resync, "last_complete")) || undefined, pending: numberValue(valueAt(resync, "pending")) },
+      store: { active: numberValue(valueAt(store, "active")), capacity: numberValue(valueAt(store, "capacity")), rejected: numberValue(valueAt(store, "rejected")) },
+    } : undefined,
     active_sessions: Math.max(0, numberValue(valueAt(record, "active_sessions"))),
     event_queue_dropped: Math.max(0, numberValue(valueAt(record, "event_queue_dropped") ?? valueAt(record, "event_drops"))),
     applications,
@@ -234,20 +269,28 @@ export function normalizeSession(value: unknown, index = 0): Session | null {
   const decision = cacheState === "INVALIDATED" && !revoked ? "" : decisionValue(valueAt(record, "decision")) || effectiveDecision;
   const quality = objectValue(valueAt(record, "quality"));
   const missingFields = stringArray(valueAt(quality, "missing_fields"));
-  const hasCounterFields = ["packets_up", "packets_original", "packets_down", "packets_reply", "bytes_up", "bytes_original", "bytes_down", "bytes_reply"]
-    .some((key) => Object.prototype.hasOwnProperty.call(record, key));
-  const countersAvailable = booleanValue(valueAt(record, "counters_available"), hasCounterFields && !missingFields.includes("counters"));
+  const counterValue = (key: string, alias: string) => observedNumber(valueAt(record, key)) ?? observedNumber(valueAt(record, alias));
+  const counterValues = {
+    packets_up: counterValue("packets_up", "packets_original"), packets_down: counterValue("packets_down", "packets_reply"),
+    bytes_up: counterValue("bytes_up", "bytes_original"), bytes_down: counterValue("bytes_down", "bytes_reply"),
+  };
+  const previousAvailability = objectValue(valueAt(record, "counter_availability"));
+  const countersPermitted = (previousAvailability !== null || booleanValue(valueAt(record, "counters_available"), true)) && !missingFields.includes("counters");
+  const counterAvailability = Object.fromEntries(Object.entries(counterValues).map(([key, number]) =>
+    [key, number !== undefined && countersPermitted && booleanValue(valueAt(previousAvailability, key), true)])) as NonNullable<Session["counter_availability"]>;
+  const countersAvailable = Object.values(counterAvailability).every(Boolean);
   const kernelCacheVerified = booleanValue(valueAt(record, "kernel_cache_verified"));
   const declaredPath = stringValue(valueAt(record, "path_classification")).toUpperCase();
   const pathClassification: Session["path_classification"] = kernelCacheVerified && declaredPath !== "INSPECT"
     ? "FAST"
     : declaredPath === "INSPECT" ? "INSPECT" : "UNAVAILABLE";
-  const riskAvailable = booleanValue(valueAt(record, "risk_available"), Object.prototype.hasOwnProperty.call(record, "risk_score"));
+  const risk = observedNumber(valueAt(record, "risk_score"), 100);
+  const riskAvailable = risk !== undefined && booleanValue(valueAt(record, "risk_available"), true);
+  const applicationConfidence = observedNumber(valueAt(record, "application_confidence"), 1);
 	const rawApplication = valueAt(record, "application");
 	const applicationAvailable = booleanValue(valueAt(record, "application_available"), typeof rawApplication === "string" && rawApplication.trim() !== "");
 	const inspection = normalizeSessionInspection(valueAt(record, "inspection"));
 	const observedApplication = inspection?.application.name && inspection.application.name !== "UNKNOWN" ? inspection.application.name : "";
-	const inspectionConfidence = inspection?.application.confidence === "VERIFIED" ? 1 : inspection?.application.confidence === "HIGH" ? 0.9 : inspection?.application.confidence === "MEDIUM" ? 0.6 : inspection?.application.confidence === "LOW" ? 0.3 : 0;
   const runtimeOriginal = original ? { ...original } : undefined;
   const runtimeReply = reply ? { ...reply } : undefined;
   const connectionType = stringValue(valueAt(record, "connection_type")).toUpperCase();
@@ -265,24 +308,28 @@ export function normalizeSession(value: unknown, index = 0): Session | null {
     start_time: validTimestamp(valueAt(record, "start_time")) || validTimestamp(valueAt(record, "created_at")),
     last_seen: validTimestamp(valueAt(record, "last_seen")) || validTimestamp(valueAt(record, "last_observed_at")),
     tcp_state: sessionState(valueAt(record, "tcp_state") ?? valueAt(record, "state")),
-    packets_up: Math.max(0, numberValue(valueAt(record, "packets_up") ?? valueAt(record, "packets_original"))),
-    packets_down: Math.max(0, numberValue(valueAt(record, "packets_down") ?? valueAt(record, "packets_reply"))),
-    bytes_up: Math.max(0, numberValue(valueAt(record, "bytes_up") ?? valueAt(record, "bytes_original"))),
-    bytes_down: Math.max(0, numberValue(valueAt(record, "bytes_down") ?? valueAt(record, "bytes_reply"))),
+    packets_up: counterValues.packets_up ?? 0,
+    packets_down: counterValues.packets_down ?? 0,
+    bytes_up: counterValues.bytes_up ?? 0,
+    bytes_down: counterValues.bytes_down ?? 0,
 		application: observedApplication || stringValue(valueAt(record, "application"), "Unavailable"),
 		application_available: Boolean(observedApplication) || applicationAvailable,
-		application_confidence: observedApplication ? inspectionConfidence : boundedNumber(valueAt(record, "application_confidence"), 0, 0, 1),
+		application_confidence: applicationConfidence ?? 0,
+    application_confidence_available: applicationConfidence !== undefined && booleanValue(valueAt(record, "application_confidence_available"), true),
     security_context_id: stringValue(valueAt(record, "security_context_id"), id),
     policy_id: stringValue(valueAt(record, "policy_id")) || stringValue(valueAt(record, "matched_policy_id")),
     policy_version: Math.max(0, numberValue(valueAt(record, "policy_version") ?? valueAt(record, "policy_generation"))),
     decision_version: Math.max(0, numberValue(valueAt(record, "decision_version") ?? valueAt(record, "decision_generation"))),
-    risk_score: boundedNumber(valueAt(record, "risk_score"), 0, 0, 100),
+    risk_score: risk ?? 0,
     risk_available: riskAvailable,
     decision,
     decision_status: decision ? "EVALUATED" : cacheState === "INVALIDATED" ? "INVALIDATED" : "UNAVAILABLE",
     decision_reason: stringValue(valueAt(record, "decision_reason")) || stringValue(valueAt(record, "invalidation_reason")) || undefined,
     cache_state: cacheState || "NOT_EVALUATED",
     counters_available: countersAvailable,
+    counter_availability: counterAvailability,
+    counters_original_observed_at: validTimestamp(valueAt(quality, "counters_original_observed_at")) || undefined,
+    counters_reply_observed_at: validTimestamp(valueAt(quality, "counters_reply_observed_at")) || undefined,
     fast_path_eligible: pathClassification === "FAST",
     path_classification: pathClassification,
     fast_path_reason: stringValue(valueAt(record, "fast_path_reason")) || (pathClassification === "UNAVAILABLE" ? "Kernel path provenance is not verified" : undefined),
@@ -297,6 +344,7 @@ export function normalizeSession(value: unknown, index = 0): Session | null {
 
 export function normalizeSessionPage(value: unknown): Session[] {
   const record = objectValue(value);
+  assertAvailable(record);
   const items = Array.isArray(value) ? value : Array.isArray(valueAt(record, "items")) ? valueAt(record, "items") as unknown[] : [];
   return items.map((item, index) => normalizeSession(item, index)).filter((item): item is Session => item !== null);
 }
@@ -425,8 +473,10 @@ function normalizePolicy(value: unknown, index: number): SecurityPolicy | null {
     priority: Math.max(0, numberValue(valueAt(record, "priority"))),
     source_zones: stringArray(valueAt(record, "source_zones")),
     destination_zones: stringArray(valueAt(record, "destination_zones")),
-    source_addresses: stringArray(valueAt(record, "source_addresses")),
-    destination_addresses: stringArray(valueAt(record, "destination_addresses")),
+    // Editable policy JSON must retain optional-field presence. Display defaults
+    // must not add selectors when saving an unrelated field such as the name.
+    ...(Object.prototype.hasOwnProperty.call(record, "source_addresses") ? { source_addresses: stringArray(valueAt(record, "source_addresses")) } : {}),
+    ...(Object.prototype.hasOwnProperty.call(record, "destination_addresses") ? { destination_addresses: stringArray(valueAt(record, "destination_addresses")) } : {}),
     services: stringArray(valueAt(record, "services")),
 		applications: stringArray(valueAt(record, "applications")),
 		application_match_mode: stringValue(valueAt(record, "application_match_mode")) || undefined,
@@ -561,7 +611,7 @@ function normalizeConfig(value: unknown): NGFWConfig | null {
   config.ml_timeout_millis = Math.max(0, numberValue(valueAt(record, "ml_timeout_millis")));
   config.request_inspection_timeout_millis = Math.max(0, numberValue(valueAt(record, "request_inspection_timeout_millis")));
   config.default_deny = booleanValue(valueAt(record, "default_deny"), true);
-  return config;
+  return rememberEditableConfig(config, source);
 }
 
 export function normalizeConfigExport(value: unknown): ConfigExport | null {

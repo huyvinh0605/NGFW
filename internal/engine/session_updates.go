@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kltngfw/ngfw/internal/domain"
+	"github.com/kltngfw/ngfw/internal/session"
 )
 
 const sessionUpdateTTL = 10 * time.Second
@@ -274,9 +276,16 @@ func (r *Runtime) sessionUpdateLoop(ctx context.Context) {
 }
 
 func (s *RuntimeServiceAdapter) ReadSessionUpdates(ctx context.Context, id string, after uint64) (domain.SessionUpdatePage, error) {
-	value, err := s.GetSession(ctx, id)
-	if err != nil {
+	if s.Runtime == nil {
+		return domain.SessionUpdatePage{}, errors.New("runtime unavailable")
+	}
+	if err := ctx.Err(); err != nil {
 		return domain.SessionUpdatePage{}, err
 	}
+	value, ok := s.Runtime.Store.Get(id)
+	if !ok {
+		return domain.SessionUpdatePage{}, session.ErrSessionMissing
+	}
+	s.Runtime.scheduleCounter(value)
 	return s.Runtime.sessionUpdates.Read(value, after, time.Now().UTC())
 }

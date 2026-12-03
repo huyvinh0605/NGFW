@@ -419,15 +419,10 @@ func (s *RuntimeServiceAdapter) ListSessions(ctx context.Context, query domain.S
 	filter := session.SessionFilter{SourceIP: query.SourceIP, DestinationIP: query.DestinationIP, Protocol: query.Protocol, SourceZone: query.SourceZone, DestinationZone: query.DestinationZone, State: query.State, Decision: query.Decision, TupleView: query.TupleView, ConnectionType: query.ConnectionType}
 	page := session.Page{Number: query.Page, Size: query.PageSize}
 	result := s.Runtime.Store.Query(filter, page)
-	// Refresh only a bounded prefix of the returned page. Broad dashboard
-	// reads may include many loopback flows; their total must not suppress
-	// counter refresh for visible forwarded sessions.
-	if s.Runtime.Source != nil && len(result.Items) > 0 {
-		s.Runtime.RefreshPageCounters(ctx, result.Items)
-		result = s.Runtime.Store.Query(filter, page)
-	}
+	s.Runtime.schedulePageCounters(result.Items)
+	verify := s.cacheVerifier()
 	for i := range result.Items {
-		result.Items[i] = s.withKernelCacheVerification(result.Items[i])
+		result.Items[i] = verify(result.Items[i])
 	}
 	return domain.SessionPage{Items: result.Items, Page: result.Page, PageSize: result.PageSize, Total: result.Total, HasMore: result.HasMore, StoreRevision: result.StoreRevision, SnapshotTime: result.SnapshotTime}, nil
 }
@@ -439,9 +434,7 @@ func (s *RuntimeServiceAdapter) GetSession(ctx context.Context, id string) (doma
 	if !ok {
 		return domain.RuntimeSession{}, session.ErrSessionMissing
 	}
-	refreshCtx, cancel := context.WithTimeout(ctx, queryCounterRefreshTimeout)
-	s.Runtime.RefreshSessionCounters(refreshCtx, value)
-	cancel()
+	s.Runtime.waitForCounters(ctx, value)
 	value, ok = s.Runtime.Store.Get(id)
 	if !ok {
 		return domain.RuntimeSession{}, session.ErrSessionMissing
@@ -458,46 +451,53 @@ func (s *RuntimeServiceAdapter) GetSession(ctx context.Context, id string) (doma
 // scoped ALLOW that can actually install that mark. This is metadata about
 // mark provenance, not proof that any particular packet used the cache rule.
 func (s *RuntimeServiceAdapter) withKernelCacheVerification(value domain.RuntimeSession) domain.RuntimeSession {
-	value.KernelCacheVerified = false
-	if s.CacheOptions == nil || s.Runtime == nil || value.KernelMark == 0 ||
-		value.CacheState != domain.CacheCached || value.Decision != domain.DecisionAllow ||
-		value.EffectiveDecision != domain.DecisionAllow || value.Revoked {
-		return value
-	}
-	options, appliedGeneration := s.CacheOptions()
-	program := s.Runtime.CurrentProgram()
-	if !options.CacheEnabled || options.Epoch == 0 || appliedGeneration == 0 ||
-		appliedGeneration != program.Generation || value.PolicyGeneration != appliedGeneration {
-		return value
-	}
-	src, srcOK := options.ZoneSlots[value.SourceZone]
-	dst, dstOK := options.ZoneSlots[value.DestinationZone]
-	if !srcOK || !dstOK {
-		return value
-	}
-	for _, rule := range program.Rules {
-		if rule.ID != value.MatchedPolicyID || !rule.Enabled || rule.Action != domain.DecisionAllow ||
-			len(rule.SourceZones) != 1 || len(rule.DestinationZones) != 1 {
-			continue
-		}
-		if _, ok := rule.SourceZones[strings.ToLower(value.SourceZone)]; !ok {
-			continue
-		}
-		if _, ok := rule.DestinationZones[strings.ToLower(value.DestinationZone)]; !ok {
-			continue
-		}
-		value.KernelCacheVerified = dataplane.CacheHit(value.KernelMark,
-			dataplane.CacheMark{Epoch: options.Epoch, SourceZoneSlot: src, DestinationZoneSlot: dst}, true)
-		break
-	}
-	return value
+	return s.cacheVerifier()(value)
 }
+
+func (s *RuntimeServiceAdapter) cacheVerifier() func(domain.RuntimeSession) domain.RuntimeSession {
+	var options dataplane.M2CompileOptions
+	var generation uint64
+	eligible := make(map[string]connectivity.Rule)
+	if s.Runtime != nil && s.CacheOptions != nil {
+		options, generation = s.CacheOptions()
+		s.Runtime.mu.RLock()
+		if generation == s.Runtime.generation {
+			for _, rule := range s.Runtime.program.Rules {
+				if rule.Enabled && rule.Action == domain.DecisionAllow && len(rule.SourceZones) == 1 && len(rule.DestinationZones) == 1 {
+					eligible[rule.ID] = rule
+				}
+			}
+		}
+		s.Runtime.mu.RUnlock()
+	}
+	return func(value domain.RuntimeSession) domain.RuntimeSession {
+		value.KernelCacheVerified = false
+		if !options.CacheEnabled || options.Epoch == 0 || generation == 0 ||
+			value.PolicyGeneration != generation || s.Runtime.CurrentGeneration() != generation ||
+			value.CacheState != domain.CacheCached || value.KernelMark == 0 ||
+			value.Decision != domain.DecisionAllow || value.EffectiveDecision != domain.DecisionAllow || value.Revoked {
+			return value
+		}
+		rule, ok := eligible[value.MatchedPolicyID]
+		if !ok {
+			return value
+		}
+		_, sourceMatches := rule.SourceZones[strings.ToLower(value.SourceZone)]
+		_, destinationMatches := rule.DestinationZones[strings.ToLower(value.DestinationZone)]
+		src, srcOK := options.ZoneSlots[value.SourceZone]
+		dst, dstOK := options.ZoneSlots[value.DestinationZone]
+		value.KernelCacheVerified = sourceMatches && destinationMatches && srcOK && dstOK &&
+			dataplane.CacheHit(value.KernelMark, dataplane.CacheMark{Epoch: options.Epoch, SourceZoneSlot: src, DestinationZoneSlot: dst}, true)
+		return value
+	}
+}
+
 func (s *RuntimeServiceAdapter) SessionStats(context.Context) (domain.RuntimeStats, error) {
 	if s.Runtime == nil {
 		return domain.RuntimeStats{}, errors.New("runtime unavailable")
 	}
 	v := s.Runtime.Stats()
-	return domain.RuntimeStats{ActiveSessions: v.Active, Created: v.Created, Closed: v.Closed, Invalidated: v.Invalidated, TrackingDrops: v.TrackingDrops, CapacityDrops: v.CapacityDrops, EventDrops: v.EventDrops, Resyncs: v.Resyncs, DumpIncomplete: v.DumpIncomplete, LastDumpBytes: v.LastDumpBytes, LastDumpMillis: v.LastDumpMillis, GetChecks: v.GetChecks, GetUnavailable: v.GetUnavailable, ExpiryBacklog: v.ExpiryBacklog, ExpiryOldestSeconds: v.ExpiryOldestSeconds}, nil
+	return domain.RuntimeStats{M2: s.Runtime.m2Stats(), ActiveSessions: v.Active, Created: v.Created, Closed: v.Closed, Invalidated: v.Invalidated, TrackingDrops: v.TrackingDrops, CapacityDrops: v.CapacityDrops, EventDrops: v.EventDrops, Resyncs: v.Resyncs, DumpIncomplete: v.DumpIncomplete, LastDumpBytes: v.LastDumpBytes, LastDumpMillis: v.LastDumpMillis, GetChecks: v.GetChecks, GetUnavailable: v.GetUnavailable, ExpiryBacklog: v.ExpiryBacklog, ExpiryOldestSeconds: v.ExpiryOldestSeconds}, nil
 }
 func (s *RuntimeServiceAdapter) RuntimeHealth(context.Context) (domain.RuntimeHealth, error) {
 	if s.Runtime == nil {

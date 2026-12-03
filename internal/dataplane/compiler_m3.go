@@ -6,12 +6,16 @@ import (
 )
 
 func CompileM3Bundle(c domain.Config, options M2CompileOptions, plan InspectionPlan) (RulesetBundle, error) {
+	return compileM3BundleForSchema(c, options, plan, ActivationSnapshotSchema)
+}
+
+func compileM3BundleForSchema(c domain.Config, options M2CompileOptions, plan InspectionPlan, schema int) (RulesetBundle, error) {
 	m2, err := CompileM2Ruleset(c, options)
 	if err != nil {
 		return RulesetBundle{}, err
 	}
 	runtimeSchema, policy := splitRuntimeTable(m2)
-	inspectionRules, err := RenderInspectionRules(plan, c)
+	inspectionRules, err := renderInspectionRules(plan, c, schema <= repairedActivationSnapshotSchema)
 	if err != nil {
 		return RulesetBundle{}, err
 	}
@@ -19,6 +23,10 @@ func CompileM3Bundle(c domain.Config, options M2CompileOptions, plan InspectionP
 }
 
 func CompileM3(c domain.Config, generation uint64, options M2CompileOptions) (connectivity.Program, InspectionPlan, RulesetBundle, error) {
+	return compileM3ForSchema(c, generation, options, ActivationSnapshotSchema)
+}
+
+func compileM3ForSchema(c domain.Config, generation uint64, options M2CompileOptions, schema int) (connectivity.Program, InspectionPlan, RulesetBundle, error) {
 	program, err := connectivity.CompileM3(c, generation)
 	if err != nil {
 		return connectivity.Program{}, InspectionPlan{}, RulesetBundle{}, err
@@ -27,6 +35,6 @@ func CompileM3(c domain.Config, generation uint64, options M2CompileOptions) (co
 	if err != nil {
 		return connectivity.Program{}, InspectionPlan{}, RulesetBundle{}, err
 	}
-	bundle, err := CompileM3Bundle(c, options, plan)
+	bundle, err := compileM3BundleForSchema(c, options, plan, schema)
 	return program, plan, bundle, err
 }

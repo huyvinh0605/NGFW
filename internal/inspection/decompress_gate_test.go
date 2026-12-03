@@ -7,8 +7,23 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand"
 	"testing"
 )
+
+func TestDecodedBackingCapacityFitsTheHeldByteBudget(t *testing.T) {
+	for _, size := range []int{4097, 65536, 70001, 262144, 600000} {
+		body := make([]byte, size)
+		_, _ = rand.New(rand.NewSource(int64(size))).Read(body)
+		for _, encoding := range []string{"gzip", "deflate"} {
+			raw := compressedGateFixture(t, encoding, body)
+			decoded, err := DecodeGateBody(context.Background(), encoding, raw, false, size, 100)
+			if err != nil || !bytes.Equal(decoded, body) || cap(decoded) > size+1 {
+				t.Fatalf("size=%d encoding=%s cap=%d error=%v", size, encoding, cap(decoded), err)
+			}
+		}
+	}
+}
 
 func compressedGateFixture(t *testing.T, encoding string, body []byte) []byte {
 	t.Helper()

@@ -67,11 +67,12 @@ type Event struct {
 }
 
 type Loss struct {
-	Reason   string
-	Count    uint64
-	At       time.Time
-	ResyncID uint64
-	Fatal    bool
+	QueueRejected bool
+	Reason        string
+	Count         uint64
+	At            time.Time
+	ResyncID      uint64
+	Fatal         bool
 }
 
 type EventSink interface {
@@ -85,7 +86,20 @@ type DumpLimits struct {
 	Deadline   time.Duration
 }
 
+type DumpFailure string
+
+const (
+	DumpFailureRecordLimit DumpFailure = "record_limit"
+	DumpFailureByteLimit   DumpFailure = "byte_limit"
+	DumpFailureTimeout     DumpFailure = "timeout"
+	DumpFailureInterrupted DumpFailure = "interrupted"
+	DumpFailureMalformed   DumpFailure = "malformed"
+	DumpFailureTransport   DumpFailure = "transport"
+	DumpFailureConsumer    DumpFailure = "consumer"
+)
+
 type DumpResult struct {
+	Failure  DumpFailure
 	Records  int
 	Bytes    int64
 	Complete bool
@@ -171,7 +185,7 @@ func (f *FakeSource) Subscribe(ctx context.Context, sink EventSink) error {
 	f.mu.Unlock()
 	for _, ev := range queued {
 		if !sink.TryEnqueue(ev) {
-			sink.ReportLoss(Loss{Reason: "fake sink queue full", Count: 1, At: time.Now()})
+			sink.ReportLoss(Loss{QueueRejected: true, Reason: "event sink queue full", Count: 1, At: ev.Received})
 		}
 	}
 	go func() {
@@ -210,7 +224,7 @@ func (f *FakeSource) Emit(ev Event) error {
 	f.mu.Unlock()
 	for _, sink := range sinks {
 		if !sink.TryEnqueue(ev) {
-			sink.ReportLoss(Loss{Reason: "fake sink queue full", Count: 1, At: ev.Received})
+			sink.ReportLoss(Loss{QueueRejected: true, Reason: "event sink queue full", Count: 1, At: ev.Received})
 		}
 	}
 	return nil
@@ -271,7 +285,7 @@ func (f *FakeSource) Dump(ctx context.Context, limits DumpLimits, visit func(Rec
 		if result.Records >= limits.MaxRecords || result.Bytes+estimateRecordBytes(r) > limits.MaxBytes {
 			result.Complete = false
 			if result.Records >= limits.MaxRecords {
-				result.Reason = "record limit"
+				result.Reason, result.Failure = "record limit", DumpFailureRecordLimit
 			} else {
 				result.Reason = "byte limit"
 			}

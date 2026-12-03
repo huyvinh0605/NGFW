@@ -14,7 +14,15 @@ export type Health = {
   components: Record<string, ComponentHealth>;
 };
 
+export type M2Stats = {
+  conntrack: { count?: number; max?: number; insert_failed?: number; drop?: number; early_drop?: number; status: string };
+  ingest: { netlink_loss: number; queue_rejected: number; ring_overwritten: number };
+  resync: { status: string; last_complete?: string; pending: number };
+  store: { active: number; capacity: number; rejected: number };
+};
+
 export type Stats = {
+  m2?: M2Stats;
   active_sessions: number;
   event_queue_dropped: number;
   applications: Record<string, number>;
@@ -42,6 +50,7 @@ export type Session = {
   application: string;
   application_available: boolean;
   application_confidence: number;
+  application_confidence_available?: boolean;
   security_context_id: string;
   policy_id: string;
   policy_version: number;
@@ -53,6 +62,9 @@ export type Session = {
   decision_reason?: string;
   cache_state: string;
   counters_available: boolean;
+  counter_availability?: { packets_up: boolean; packets_down: boolean; bytes_up: boolean; bytes_down: boolean };
+  counters_original_observed_at?: string;
+  counters_reply_observed_at?: string;
   fast_path_eligible: boolean;
   path_classification: "FAST" | "INSPECT" | "UNAVAILABLE";
   fast_path_reason?: string;
@@ -148,6 +160,9 @@ export type SecurityEvent = {
     tls_action?: string;
     expires_at?: string;
     ruleset_id?: string;
+    ruleset_hash?: string;
+    ordinal?: number;
+    generation?: number;
     path_truncated?: boolean;
     alerts_truncated?: boolean;
     alert_count?: number;

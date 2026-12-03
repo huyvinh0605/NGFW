@@ -47,7 +47,7 @@ func (s *RuntimeStore) CompleteInspectionIntent(intent domain.InspectionIntent, 
 	if !ok {
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
-	if !intent.MatchesSession(*current, intent.Generation) || current.Inspection.Revision == math.MaxUint64 {
+	if !intent.MatchesSession(materializeSession(current), intent.Generation) || current.Inspection.Revision == math.MaxUint64 {
 		return domain.RuntimeSession{}, ErrStaleInspection
 	}
 	next := current.Inspection.Clone()
@@ -55,10 +55,13 @@ func (s *RuntimeStore) CompleteInspectionIntent(intent domain.InspectionIntent, 
 	return s.updateInspectionLocked(current, next, current.Inspection.Revision+1), nil
 }
 
-func (s *RuntimeStore) updateInspectionLocked(current *domain.RuntimeSession, next domain.SessionInspection, revision uint64) domain.RuntimeSession {
+func (s *RuntimeStore) updateInspectionLocked(current *activeSession, next domain.SessionInspection, revision uint64) domain.RuntimeSession {
 	nextCopy := next.Clone()
 	nextCopy.Revision = revision
 	current.Inspection = &nextCopy
+	if s.inspectionTimers.enabled {
+		s.syncInspectionScheduleLocked(current, time.Now())
+	}
 	if current.Revoked {
 		current.EffectiveDecision = domain.DecisionDrop
 	} else if nextCopy.Enforcement.Status == domain.EnforcementApplied && nextCopy.Enforcement.Mechanism == domain.EnforcementNFTSessionGuard && nextCopy.Enforcement.RequestedAction == domain.DecisionDrop {
@@ -68,7 +71,8 @@ func (s *RuntimeStore) updateInspectionLocked(current *domain.RuntimeSession, ne
 	}
 	current.Revision++
 	s.revision++
-	return current.Clone()
+	s.queryRevision++
+	return materializeSession(current)
 }
 
 // ResolveCandidates returns active and recently closed sessions whose indexed
@@ -83,13 +87,13 @@ func (s *RuntimeStore) ResolveCandidates(key flow.Key, observedAt time.Time, lim
 	seen := make(map[string]struct{})
 	for id := range s.byTuple[key] {
 		current := s.byID[id]
-		if current == nil || !sessionOverlaps(*current, observedAt) {
+		if current == nil || !sessionTimesOverlap(current.CreatedAt, current.ClosedAt, observedAt) {
 			continue
 		}
 		if len(items) >= limit {
 			return items, true
 		}
-		items = append(items, current.Clone())
+		items = append(items, materializeSession(current))
 		seen[id] = struct{}{}
 	}
 	for i := len(s.closed) - 1; i >= 0; i-- {
@@ -126,13 +130,17 @@ func (s *RuntimeStore) ResolveRecent(key flow.Key, observedAt time.Time, limit i
 }
 
 func sessionOverlaps(value domain.RuntimeSession, observedAt time.Time) bool {
+	return sessionTimesOverlap(value.CreatedAt, value.ClosedAt, observedAt)
+}
+
+func sessionTimesOverlap(created time.Time, closed *time.Time, observedAt time.Time) bool {
 	if observedAt.IsZero() {
 		return true
 	}
-	if !value.CreatedAt.IsZero() && observedAt.Before(value.CreatedAt.Add(-2*time.Second)) {
+	if !created.IsZero() && observedAt.Before(created.Add(-2*time.Second)) {
 		return false
 	}
-	if value.ClosedAt != nil && observedAt.After(value.ClosedAt.Add(2*time.Second)) {
+	if closed != nil && observedAt.After(closed.Add(2*time.Second)) {
 		return false
 	}
 	return true

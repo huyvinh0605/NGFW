@@ -39,6 +39,11 @@ func ValidateRequestGate(c domain.Config) []string {
 		errs = append(errs, "request_gate.max_per_client_requests exceeds max_concurrent_requests")
 	}
 	check("max_http2_streams", g.MaxHTTP2Streams, 1, 256)
+	check("max_held_http_bytes", g.MaxHeldHTTPBytes, 1, 1<<30)
+	check("max_held_http_bytes_per_client", g.MaxHeldHTTPBytesPerClient, 1, 1<<30)
+	if g.MaxHeldHTTPBytesPerClient > g.MaxHeldHTTPBytes || g.MaxHeldHTTPBytesPerClient < g.MinimumHeldRequestBytes() {
+		errs = append(errs, "request_gate held byte limits must fit one maximum request and per-client must not exceed global")
+	}
 	check("max_header_bytes", g.MaxHeaderBytes, 1024, 64<<10)
 	check("max_header_count", g.MaxHeaderCount, 1, 256)
 	check("max_url_bytes", g.MaxURLBytes, 256, 16<<10)

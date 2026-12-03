@@ -1,0 +1,311 @@
+{
+  "schema": 3,
+  "config": {
+    "interfaces": [
+      {
+        "id": "wan0",
+        "name": "",
+        "system_name": "eth0",
+        "mac_address": "",
+        "zone_id": "wan",
+        "mode": "L3",
+        "ipv4_addresses": [
+          "192.0.2.2/24"
+        ],
+        "ipv6_addresses": null,
+        "mtu": 1500,
+        "admin_state": true,
+        "link_state": "",
+        "rx_packets": 0,
+        "tx_packets": 0,
+        "rx_bytes": 0,
+        "tx_bytes": 0
+      },
+      {
+        "id": "lan0",
+        "name": "",
+        "system_name": "eth1",
+        "mac_address": "",
+        "zone_id": "lan",
+        "mode": "L3",
+        "ipv4_addresses": [
+          "192.168.10.1/24"
+        ],
+        "ipv6_addresses": null,
+        "mtu": 1500,
+        "admin_state": true,
+        "link_state": "",
+        "rx_packets": 0,
+        "tx_packets": 0,
+        "rx_bytes": 0,
+        "tx_bytes": 0
+      },
+      {
+        "id": "dmz0",
+        "name": "",
+        "system_name": "eth2",
+        "mac_address": "",
+        "zone_id": "dmz",
+        "mode": "L3",
+        "ipv4_addresses": [
+          "10.20.0.1/24"
+        ],
+        "ipv6_addresses": null,
+        "mtu": 1500,
+        "admin_state": true,
+        "link_state": "",
+        "rx_packets": 0,
+        "tx_packets": 0,
+        "rx_bytes": 0,
+        "tx_bytes": 0
+      }
+    ],
+    "zones": [
+      {
+        "id": "lan",
+        "name": "",
+        "description": ""
+      },
+      {
+        "id": "wan",
+        "name": "",
+        "description": ""
+      },
+      {
+        "id": "dmz",
+        "name": "",
+        "description": ""
+      }
+    ],
+    "routes": null,
+    "nat_rules": null,
+    "policies": [
+      {
+        "id": "deny-host",
+        "name": "",
+        "priority": 20,
+        "source_zones": [
+          "lan"
+        ],
+        "destination_zones": [
+          "wan"
+        ],
+        "source_addresses": [
+          "192.168.10.99/32"
+        ],
+        "services": [
+          "tcp:443"
+        ],
+        "action": "DROP",
+        "scope": "SESSION",
+        "log_start": false,
+        "log_end": false,
+        "enabled": true
+      },
+      {
+        "id": "gate-web",
+        "name": "",
+        "priority": 30,
+        "source_zones": [
+          "lan"
+        ],
+        "destination_zones": [
+          "wan"
+        ],
+        "source_addresses": [
+          "192.168.10.0/24"
+        ],
+        "services": [
+          "tcp:80",
+          "tcp:443"
+        ],
+        "security_profile_id": "web-gate",
+        "action": "ALLOW",
+        "scope": "SESSION",
+        "log_start": false,
+        "log_end": false,
+        "enabled": true
+      }
+    ],
+    "security_profiles": [
+      {
+        "id": "web-gate",
+        "name": "",
+        "ids_ips_enabled": false,
+        "dpi_enabled": false,
+        "dns_security_enabled": false,
+        "url_filtering_enabled": false,
+        "threat_intel_enabled": false,
+        "behavior_enabled": false,
+        "ml_detection_enabled": false,
+        "tls_mode": "DECRYPT",
+        "minimum_block_risk": 0,
+        "logging_level": "",
+        "inspection_required": false,
+        "inspection_failure_action": "",
+        "request_gate": {
+          "enabled": true,
+          "fail_mode": "CLOSE",
+          "oversize_action": "BLOCK",
+          "unsupported_encoding_action": "BLOCK",
+          "block_quic": false
+        }
+      }
+    ],
+    "max_sessions": 50000,
+    "max_events_queue": 10000,
+    "max_http_body_inspection": 65536,
+    "max_http_header_size": 32768,
+    "max_url_length": 8192,
+    "max_ml_input_length": 65536,
+    "ml_timeout_millis": 200,
+    "request_inspection_timeout_millis": 2000,
+    "default_deny": true,
+    "request_gate": {
+      "enabled": true,
+      "listen_http_port": 0,
+      "listen_https_port": 0,
+      "ruleset_id": "",
+      "worker_count": 0,
+      "queue_items": 0,
+      "queue_bytes": 0,
+      "max_concurrent_requests": 0,
+      "max_per_client_requests": 0,
+      "max_http2_streams": 0,
+      "max_header_bytes": 0,
+      "max_header_count": 0,
+      "max_url_bytes": 0,
+      "max_raw_body_bytes": 0,
+      "max_decompressed_body_bytes": 0,
+      "max_decompression_ratio": 0,
+      "request_timeout_ms": 0,
+      "client_hello_bytes": 0,
+      "client_hello_timeout_ms": 0,
+      "leaf_cache_entries": 0,
+      "leaf_cache_ttl_seconds": 0
+    }
+  },
+  "generation": 33,
+  "m2_options": {
+    "epoch": 9,
+    "zone_slots": {
+      "lan": 1,
+      "wan": 2
+    },
+    "cache_enabled": true
+  },
+  "inspection_plan": {
+    "Generation": 33,
+    "Enabled": false,
+    "IncludeManagement": false,
+    "Rules": null,
+    "RenderedRules": 0
+  },
+  "uses_m3": false,
+  "artifact_hash": "8d2086de821d89d4934cdbb28582786c1ff7ac6cc13aeba7fd66cb22325ffab2",
+  "static_ruleset_hash": "e6524174a7be03d38580dfa9552f34659f8bb6b6af8d764b248ede9ea277b75c",
+  "proxy_plan": {
+    "schema_version": 1,
+    "generation": 33,
+    "enabled": true,
+    "listen_http_port": 18080,
+    "listen_https_port": 18443,
+    "rules": [
+      {
+        "match": {
+          "ID": "deny-host",
+          "Name": "",
+          "Priority": 20,
+          "SourceZones": {
+            "lan": {}
+          },
+          "DestinationZones": {
+            "wan": {}
+          },
+          "SourceAddresses": [
+            "192.168.10.99/32"
+          ],
+          "DestinationAddresses": null,
+          "Services": [
+            {
+              "Protocol": 6,
+              "Ports": [
+                {
+                  "First": 443,
+                  "Last": 443
+                }
+              ]
+            }
+          ],
+          "Action": "DROP",
+          "Enabled": true
+        },
+        "gate": false
+      },
+      {
+        "match": {
+          "ID": "gate-web",
+          "Name": "",
+          "Priority": 30,
+          "SourceZones": {
+            "lan": {}
+          },
+          "DestinationZones": {
+            "wan": {}
+          },
+          "SourceAddresses": [
+            "192.168.10.0/24"
+          ],
+          "DestinationAddresses": null,
+          "Services": [
+            {
+              "Protocol": 6,
+              "Ports": [
+                {
+                  "First": 80,
+                  "Last": 80
+                }
+              ]
+            },
+            {
+              "Protocol": 6,
+              "Ports": [
+                {
+                  "First": 443,
+                  "Last": 443
+                }
+              ]
+            }
+          ],
+          "Action": "ALLOW",
+          "Enabled": true
+        },
+        "gate": true,
+        "profile_id": "web-gate",
+        "gate_ports": [
+          {
+            "First": 80,
+            "Last": 80
+          },
+          {
+            "First": 443,
+            "Last": 443
+          }
+        ]
+      }
+    ]
+  },
+  "proxy_artifacts": {
+    "ruleset_id": "m4-builtin-v1",
+    "ruleset_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "worker_config_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "ca_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "proxy_route": {
+    "family": "ipv4",
+    "table": 140,
+    "priority": 14000,
+    "mark": 1073741824,
+    "mask": 1073741824
+  }
+}

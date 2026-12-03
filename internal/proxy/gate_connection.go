@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/kltngfw/ngfw/internal/inspection/gatemetrics"
 	"io"
 	"net"
 	"net/netip"
@@ -277,7 +278,10 @@ func (handler *GateConnectionHandler) serveDecrypted(ctx context.Context, downst
 	}
 	handshakeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := secure.HandshakeContext(handshakeCtx); err != nil {
+	handshakeStarted := gatemetrics.Start()
+	handshakeErr := secure.HandshakeContext(handshakeCtx)
+	gatemetrics.Finish(gatemetrics.TLSDownstream, handshakeStarted)
+	if err := handshakeErr; err != nil {
 		handler.tlsHandshakeFail.Add(1)
 		return fmt.Errorf("%w: %v", ErrTLSHandshake, err)
 	}
