@@ -204,6 +204,7 @@ export function EventsPanel({ monitor, onBlock, canBlock = true, sessionID, onSt
 
 export function EventDetails({ event: e, onClose, onFilter, onContext, onBlock, canBlock = true, related = [], onOpenRelated, onShowRelated }: { event: SecurityEvent; onClose: () => void; onFilter: (filter: EventFilter) => void; onContext: () => void; onBlock: () => Promise<boolean>; canBlock?: boolean; related?: SecurityEvent[]; onOpenRelated?: (event: SecurityEvent) => void; onShowRelated?: () => void }) {
   const [busy, setBusy] = useState(false), [session, setSession] = useState<SessionDetail | null>(null), [sessionError, setSessionError] = useState("");
+  const blockInFlight = useRef(false);
   const controller = useRef<AbortController>();
   const closeButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLElement>(null);
@@ -231,10 +232,16 @@ export function EventDetails({ event: e, onClose, onFilter, onContext, onBlock, 
     catch (error) { setSessionError(error instanceof APIError && error.status === 404 ? "Session đã kết thúc hoặc không còn trong bộ nhớ. Sự kiện lịch sử vẫn xem được." : errorMessage(error)); }
     finally { setBusy(false); }
   };
+  // A sensor tuple can be a translated address or the reply direction. Require
+  // a current, exactly correlated FORWARD identity before offering an IP block.
+  const blockSourceVerified = sourceOf(e) === "security" && e.correlation_state === "CORRELATED" &&
+    !!e.session_id && session?.session.id === e.session_id && session.session.connection_type === "FORWARD" &&
+    !!e.source_ip && session.session.original_tuple?.src_ip === e.source_ip &&
+    session.session.original_tuple?.src_port === e.source_port && session.session.client_ip === e.source_ip;
   const block = async () => {
-    if (busy || !window.confirm(`Chặn IP nguồn ${e.source_ip} trong 1 giờ? Đây là chặn IP, có thể ảnh hưởng mọi kết nối từ địa chỉ này. Không chỉ chặn packet của sự kiện.`)) return;
-    setBusy(true);
-    try { if (await onBlock()) onClose(); } finally { setBusy(false); }
+    if (!canBlock || !blockSourceVerified || blockInFlight.current || busy || !window.confirm(`Chặn IP nguồn ${e.source_ip} trong 1 giờ? Đây là chặn IP, có thể ảnh hưởng mọi kết nối từ địa chỉ này. Không chỉ chặn packet của sự kiện.`)) return;
+    blockInFlight.current = true; setBusy(true);
+    try { if (await onBlock()) onClose(); } finally { blockInFlight.current = false; setBusy(false); }
   };
   const filterButtons = (field: FilterField, value?: string) => value ? <div className="event-actions"><button className="button button-ghost" onClick={() => onFilter({ field, value, exclude: false })}>Gồm {fieldNames[field]}: {value}</button><button className="button button-ghost" onClick={() => onFilter({ field, value, exclude: true })}>Loại {fieldNames[field]}: {value}</button></div> : null;
   const security = sourceOf(e) === "security";
@@ -257,6 +264,6 @@ export function EventDetails({ event: e, onClose, onFilter, onContext, onBlock, 
       <Section title="Gói tin gốc"><p className="muted">Bản ghi này chưa cung cấp packet bytes hoặc file PCAP qua API. Dữ liệu verdict và metadata bên trên không phải nội dung gói tin.</p></Section>
       <details><summary>Metadata chẩn đoán</summary><Pair label="Sequence" value={e.sequence}/><Pair label="Stream" value={e.stream_id}/><Pair label="Revision" value={e.revision}/><Pair label="Generation" value={text(String(e.metadata?.generation ?? ""))}/><Pair label="Sensor" value={text(e.metadata?.sensor_id)}/><Pair label="Ruleset" value={text(e.metadata?.ruleset_id)}/><Pair label="Suricata flow ID" value={e.flow_id}/></details>
     </div>
-    {security && e.source_ip && <div className="drawer-footer"><button className="button button-danger" disabled={!canBlock || busy} onClick={() => void block()}>Chặn IP nguồn trong 1 giờ</button></div>}
+    {security && e.source_ip && <div className="drawer-footer"><button className="button button-danger" disabled={!canBlock || busy || !blockSourceVerified} onClick={() => void block()}>Chặn IP nguồn trong 1 giờ</button>{!blockSourceVerified && <p className="muted">Chưa xác minh IP nguồn gốc. Đọc session hiện tại và đối chiếu correlation/NAT trước khi chặn; không dùng địa chỉ gateway hoặc tuple chiều trả lời.</p>}</div>}
   </aside></div>;
 }

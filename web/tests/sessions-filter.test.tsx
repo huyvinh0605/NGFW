@@ -20,7 +20,7 @@ test("sessions default to FORWARD and place the direction select beside decision
   const direction = root.findByProps({ "aria-label": "Lọc loại kết nối" });
   assert.equal(direction.props.value, "FORWARD");
   assert.equal(direction.parent, decision.parent);
-  assert.deepEqual(direction.findAllByType("option").map(option => option.props.value), ["FORWARD", "IN", "OUT"]);
+  assert.deepEqual(direction.findAllByType("option").map(option => option.props.value), ["FORWARD", "IN", "OUT", "ALL"]);
   assert.equal(root.findAllByProps({ className: "clickable-row" }).length, 1);
   assert.match(JSON.stringify(renderer.toJSON()), /192\.168\.10\.10/);
   assert.doesNotMatch(JSON.stringify(renderer.toJSON()), /192\.168\.100\.254/);
@@ -33,5 +33,7 @@ test("sessions default to FORWARD and place the direction select beside decision
   assert.doesNotMatch(JSON.stringify(renderer.toJSON()), /192\.168\.10\.10/);
   act(() => renderer.update(<SessionsPage {...props} connectionType="OUT"/>));
   assert.match(JSON.stringify(renderer.toJSON()), /185\.125\.190\.57/);
+  act(() => renderer.update(<SessionsPage {...props} connectionType="ALL"/>));
+  assert.equal(root.findAllByProps({ className: "clickable-row" }).length, 3);
   renderer.unmount();
 });

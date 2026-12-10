@@ -116,7 +116,7 @@ test("late detail success/error cannot replace the newest selection or reopen a 
     await act(async () => env.pending.get("A:/api/v1/sessions/DETAIL_B")!.resolve({ session: wireSession("DETAIL_B") }));
     await act(async () => env.pending.get("A:/api/v1/sessions/DETAIL_A")!.reject());
     const drawer = () => view.root.findAllByProps({ "aria-label": "Chi tiết session" });
-    assert.ok(drawer()[0].findByType("h2").children.includes("DETAIL_B"));
+    assert.ok(drawer()[0].findAllByType("strong").some(node => node.children.includes("DETAIL_B")));
     act(() => drawer()[0].findByProps({ "aria-label": "Đóng" }).props.onClick());
     assert.equal(drawer().length, 0);
     act(() => open(0));

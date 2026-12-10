@@ -206,10 +206,11 @@ export default function App() {
   const initialNavigation = useRef(readConsoleNavigation(window.location.hash, window.history.state)).current;
   const [page, setPage] = useState<Page>(initialNavigation.page);
   const [pageOrigin, setPageOrigin] = useState<Page | undefined>(initialNavigation.from);
+  const [threatTab, setThreatTab] = useState<ThreatTab>("events");
   const [followedSession, setFollowedSession] = useState<string | undefined>(initialNavigation.session);
   const [menuOpen, setMenuOpen] = useState(false);
   const [live, setLive] = useState<LiveData>(emptyLive);
-  const [sessionConnectionType, setSessionConnectionType] = useState<"FORWARD" | "IN" | "OUT">("FORWARD");
+  const [sessionConnectionType, setSessionConnectionType] = useState<"FORWARD" | "IN" | "OUT" | "ALL">("FORWARD");
   const sessionConnectionTypeRef = useRef(sessionConnectionType);
   sessionConnectionTypeRef.current = sessionConnectionType;
   const [config, setConfig] = useState<ConfigExport | null>(null);
@@ -322,7 +323,7 @@ export default function App() {
     if (!quiet) setRefreshing(true);
     try {
       const labels = ["health", "sessions", "blocks", "stats", "ML", "reputation", "audit", "inspection health", "inspection capabilities"];
-      const paths = ["/api/v1/health", `/api/v1/sessions?connection_type=${sessionConnectionType}`, "/api/v1/blocks", "/api/v1/stats/system", "/api/v1/ml/status", "/api/v1/reputation", "/api/v1/audit?limit=250", "/api/v1/inspection/health", "/api/v1/inspection/capabilities"];
+      const paths = ["/api/v1/health", `/api/v1/sessions${sessionConnectionType === "ALL" ? "" : `?connection_type=${sessionConnectionType}`}`, "/api/v1/blocks", "/api/v1/stats/system", "/api/v1/ml/status", "/api/v1/reputation", "/api/v1/audit?limit=250", "/api/v1/inspection/health", "/api/v1/inspection/capabilities"];
       const normalizers: Array<(value: unknown) => unknown> = [normalizeHealth, normalizeSessionPage, normalizeBlocks, normalizeStats, normalizeMLStatus, normalizeReputation, normalizeAuditPage, normalizeInspectionHealth, normalizeInspectionCapabilities];
       const results = await Promise.allSettled(paths.map(async (path, index) => {
         const normalized = normalizers[index](await api<unknown>(path, { signal }, token));
@@ -518,6 +519,12 @@ export default function App() {
     if (token !== credentialToken.current) return false;
     if (!requireConfigAccess("admin")) return false;
     try {
+      const latest = normalizeConfigExport(await api<unknown>("/api/v1/config", {}, token));
+      if (owner !== credentialEpoch.current) return false;
+      if (!latest || !config || objectChanged(editableConfig(latest.candidate), editableConfig(config.candidate)) || latest.version.version !== config.version.version) {
+        await loadConfig();
+        throw new Error("Candidate hoặc Running đã thay đổi ở phiên khác; đã chặn Save để tránh ghi đè. Backend chưa có Candidate revision guard nguyên tử; chỉ một người ghi tại một thời điểm.");
+      }
       await api<NGFWConfig>("/api/v1/config/candidate", { method: "PUT", body: JSON.stringify(exactJSON ? candidate : configEditPayload(config!.candidate, candidate)) }, token);
       if (owner !== credentialEpoch.current) return false;
       if (!await loadConfig()) throw new Error("Candidate đã lưu nhưng chưa đọc lại được cấu hình. Bấm Làm mới để xác nhận trước khi tiếp tục.");
@@ -560,18 +567,19 @@ export default function App() {
     if (commitInFlight.current === owner || !requireConfigAccess("admin") || !config) return false;
     commitInFlight.current = owner;
     try {
-      await api("/api/v1/policies/commit", {
+      const committed = await api<{ version: number }>("/api/v1/policies/commit", {
         method: "POST",
         body: JSON.stringify({ expected_version: config.version.version, author: user?.username ?? "console", comment: comment || "UI commit" }),
       }, token);
       if (owner !== credentialEpoch.current) return false;
       await loadConfig();
       if (owner !== credentialEpoch.current) return false;
-      notify("success", `Đã kích hoạt cấu hình phiên bản ${config.version.version + 1}`);
+      if (!Number.isSafeInteger(committed?.version)) throw new Error("API chưa cung cấp version đã áp dụng; hãy kiểm tra Running/audit");
+      notify("success", `Đã kích hoạt cấu hình phiên bản ${committed.version}`);
       return true;
     } catch (error) {
       if (owner !== credentialEpoch.current) return false;
-      notify("error", errorMessage(error));
+      notify("error", error instanceof APIError && ["TIMEOUT", "NETWORK_ERROR", "INVALID_RESPONSE"].includes(error.code) ? "Chưa xác định kết quả thao tác. Đang đọc lại Running; kiểm tra Audit trước khi thử lại. " + errorMessage(error) : errorMessage(error));
       if (owner !== credentialEpoch.current) return false;
       await loadConfig();
       if (owner !== credentialEpoch.current) return false;
@@ -584,7 +592,7 @@ export default function App() {
   const rollback = useCallback(async () => {
     const owner = credentialEpoch.current;
     if (token !== credentialToken.current) return false;
-    if (commitInFlight.current === owner || !requireConfigAccess("admin") || !window.confirm("Khôi phục cấu hình phiên bản trước?")) return false;
+    if (commitInFlight.current === owner || !requireConfigAccess("admin") || !window.confirm("Rollback sẽ khôi phục cấu hình previous known-good và áp dụng xuống kernel. Đây không phải Hủy nháp. Tiếp tục?")) return false;
     commitInFlight.current = owner;
     try {
       await api("/api/v1/policies/rollback", { method: "POST" }, token);
@@ -595,7 +603,7 @@ export default function App() {
       return true;
     } catch (error) {
       if (owner !== credentialEpoch.current) return false;
-      notify("error", errorMessage(error));
+      notify("error", error instanceof APIError && ["TIMEOUT", "NETWORK_ERROR", "INVALID_RESPONSE"].includes(error.code) ? "Chưa xác định kết quả thao tác. Đang đọc lại Running; kiểm tra Audit trước khi thử lại. " + errorMessage(error) : errorMessage(error));
       if (owner !== credentialEpoch.current) return false;
       await loadConfig();
       if (owner !== credentialEpoch.current) return false;
@@ -608,20 +616,22 @@ export default function App() {
   const terminateSession = useCallback(async (id: string) => {
     const owner = credentialEpoch.current;
     if (token !== credentialToken.current) return false;
-    if (!requireAccess() || !window.confirm("Kết thúc session này?")) return false;
+    const session = live.sessions.find(item => item.id === id);
+    const tuple = session ? `${formatEndpoint(session.client_ip, session.client_port)} → ${formatEndpoint(session.server_ip, session.server_port)} (${session.protocol})` : "Tuple chưa có trong trang hiện tại";
+    if (!requireAccess() || !window.confirm(`Thu hồi đúng phiên ${id}\n${tuple}\nXóa conntrack của phiên này; không gửi TCP RST. Tiếp tục?`)) return false;
     try {
       await terminateRuntimeSession(id, token);
       if (owner !== credentialEpoch.current) return false;
       await loadLive(true);
       if (owner !== credentialEpoch.current) return false;
-      notify("success", "Session đã được kết thúc");
+      notify("success", "Đã thu hồi session và xóa conntrack; không gửi TCP RST");
       return true;
     } catch (error) {
       if (owner !== credentialEpoch.current) return false;
       notify("error", errorMessage(error));
       return false;
     }
-  }, [loadLive, notify, requireAccess, token]);
+  }, [live.sessions, loadLive, notify, requireAccess, token]);
 
   const addBlock = useCallback(async (input: { indicator: string; reason: string; minutes: number; source_event?: string }) => {
     const owner = credentialEpoch.current;
@@ -642,7 +652,7 @@ export default function App() {
       notify("error", errorMessage(error));
       return false;
     }
-  }, [loadLive, notify, requireAccess, token]);
+  }, [live.sessions, loadLive, notify, requireAccess, token]);
 
   const deleteBlock = useCallback(async (id: string) => {
     const owner = credentialEpoch.current;
@@ -660,7 +670,7 @@ export default function App() {
       notify("error", errorMessage(error));
       return false;
     }
-  }, [loadLive, notify, requireAccess, token]);
+  }, [live.sessions, loadLive, notify, requireAccess, token]);
 
   const addReputation = useCallback(async (entry: ReputationEntry) => {
     const owner = credentialEpoch.current;
@@ -678,7 +688,7 @@ export default function App() {
       notify("error", errorMessage(error));
       return false;
     }
-  }, [loadLive, notify, requireAccess, token]);
+  }, [live.sessions, loadLive, notify, requireAccess, token]);
 
   const deleteReputation = useCallback(async (indicator: string) => {
     const owner = credentialEpoch.current;
@@ -696,7 +706,7 @@ export default function App() {
       notify("error", errorMessage(error));
       return false;
     }
-  }, [loadLive, notify, requireAccess, token]);
+  }, [live.sessions, loadLive, notify, requireAccess, token]);
 
   const authenticate = useCallback(async (username: string, password: string) => {
     const owner = credentialEpoch.current;
@@ -742,6 +752,7 @@ export default function App() {
   const criticalEvents = eventMonitor.events.filter((event) => event.feed !== "runtime" && (event.severity === "CRITICAL" || event.severity === "HIGH")).length;
 
   function navigate(next: Page, origin?: Page) {
+    if (next === "threats") setThreatTab("events");
     if (next === page) {
       setMenuOpen(false);
       return;
@@ -808,9 +819,9 @@ export default function App() {
 
       <main className="content" key={credentialEpoch.current}>
         {initialLoading && !live.health ? <div className="page-loading"><span className="spinner large"/><p>Đang kết nối tới appliance…</p></div> : <>
-          {page === "overview" && <OverviewPage live={{ ...live, events: eventMonitor.events }} config={config} lastUpdated={lastUpdated} statsStatus={sourceStatus.stats} onNavigate={navigate}/>}
+          {page === "overview" && <OverviewPage live={{ ...live, events: eventMonitor.events }} config={config} lastUpdated={lastUpdated} statsStatus={sourceStatus.stats} onNavigate={navigate} onBlocks={() => { navigate("threats"); setThreatTab("blocks"); }}/>}
           {page === "sessions" && <SessionsPage sessions={live.sessions} sourceStatus={sourceStatus.sessions} connectionType={sessionConnectionType} onConnectionType={setSessionConnectionType} onTerminate={terminateSession} onNeedAccess={() => setAccessOpen(true)} onFollow={followSession}/>}
-          {page === "threats" && <ThreatsPage key={`${token}:${credentialVersion}`} monitor={eventMonitor} blocks={live.blocks} reputation={live.reputation} audit={live.audit} onAddBlock={addBlock} onDeleteBlock={deleteBlock} onAddReputation={addReputation} onDeleteReputation={deleteReputation} followedSession={followedSession} onStopFollowing={() => followSession()} health={live.health} inspection={live.inspection}/>}
+          {page === "threats" && <ThreatsPage key={`${token}:${credentialVersion}`} initialTab={threatTab} monitor={eventMonitor} blocks={live.blocks} reputation={live.reputation} audit={live.audit} onAddBlock={addBlock} onDeleteBlock={deleteBlock} onAddReputation={addReputation} onDeleteReputation={deleteReputation} followedSession={followedSession} onStopFollowing={() => followSession()} health={live.health} inspection={live.inspection}/>}
 		  {page === "policy" && <PolicyPage
 			config={config}
 			capabilities={live.inspectionCapabilities}
@@ -842,7 +853,7 @@ export default function App() {
   </div></AccessContext.Provider>;
 }
 
-function OverviewPage({ live, config, lastUpdated, statsStatus, onNavigate }: { live: LiveData; config: ConfigExport | null; lastUpdated?: string; statsStatus?: SourceStatus; onNavigate: (page: Page) => void }) {
+function OverviewPage({ live, config, lastUpdated, statsStatus, onNavigate, onBlocks }: { live: LiveData; config: ConfigExport | null; lastUpdated?: string; statsStatus?: SourceStatus; onNavigate: (page: Page) => void; onBlocks: () => void }) {
   const allowed = live.sessions.filter((session) => session.decision === "ALLOW").length;
   const unavailableDecisions = live.sessions.filter((session) => session.decision_status !== "EVALUATED").length;
   const healthyComponents = live.health ? Object.values(live.health.components).filter((item) => item.status === "ok" || item.status === "healthy").length : 0;
@@ -868,10 +879,10 @@ function OverviewPage({ live, config, lastUpdated, statsStatus, onNavigate }: { 
     </section>
 
     <section className="metric-grid">
-      <MetricCard label="Sessions hoạt động" value={live.stats ? formatNumber(live.stats.active_sessions) : "—"} detail={statsStatus?.error ? `Dữ liệu cũ · ${statsStatus.updated ? formatDate(statsStatus.updated) : "chưa đọc thành công"}` : `${allowed} được phép`} icon="sessions" tone="blue" onClick={() => onNavigate("sessions")}/>
-      <MetricCard label="Decision chưa sẵn sàng" value={formatNumber(unavailableDecisions)} detail="Unavailable hoặc invalidated" icon="warning" tone={unavailableDecisions ? "amber" : "green"} onClick={() => onNavigate("sessions")}/>
+      <MetricCard label="Sessions đang theo dõi" value={live.stats ? formatNumber(live.stats.active_sessions) : "—"} detail={statsStatus?.error ? `Dữ liệu cũ · ${statsStatus.updated ? formatDate(statsStatus.updated) : "chưa đọc thành công"}` : `${allowed} ALLOW trong ${live.sessions.length} phiên của trang đã tải; gồm cả phiên đang kết thúc`} icon="sessions" tone="blue" onClick={() => onNavigate("sessions")}/>
+      <MetricCard label="Decision chưa sẵn sàng" value={formatNumber(unavailableDecisions)} detail={`Trong ${live.sessions.length} phiên của trang đã tải; không phải toàn bộ hệ thống`} icon="warning" tone={unavailableDecisions ? "amber" : "green"} onClick={() => onNavigate("sessions")}/>
       <MetricCard label="Sự kiện đã tải" value={formatNumber(live.events.length)} detail={`${live.events.filter((event) => event.feed === "security").length} cảnh báo M3 · cửa sổ trong browser`} icon="threats" tone="amber" onClick={() => onNavigate("threats")}/>
-      <MetricCard label="Temporary blocks" value={formatNumber(live.blocks.length)} detail={`${formatNumber(live.stats?.event_queue_dropped)} event bị bỏ`} icon="shield" tone="purple" onClick={() => onNavigate("threats")}/>
+      <MetricCard label="Temporary blocks" value={formatNumber(live.blocks.length)} detail="Indicator đang có hiệu lực" icon="shield" tone="purple" onClick={onBlocks}/>
     </section>
 
     <div className="overview-grid">
@@ -881,7 +892,7 @@ function OverviewPage({ live, config, lastUpdated, statsStatus, onNavigate }: { 
       </section>
 
       <section className="panel">
-        <div className="panel-heading"><div><h2>Thành phần</h2><p>{healthyComponents}/{componentCount} đang hoạt động</p></div></div>
+        <div className="panel-heading"><div><h2>Thành phần</h2><p>{healthyComponents}/{componentCount} thành phần báo healthy; không phải số process</p></div></div>
         <div className="component-list">{live.health && Object.entries(live.health.components).map(([name, item]) => <div className="component-row" key={name}><span className={cx("component-dot", item.status)}/><div><strong>{item.name || name}</strong><small>{item.message || "Hoạt động bình thường"}</small></div><span>{item.status}</span></div>)}</div>
       </section>
 
@@ -893,10 +904,10 @@ function OverviewPage({ live, config, lastUpdated, statsStatus, onNavigate }: { 
 	  </section>
 
       <section className="panel posture-card">
-        <div className="panel-heading"><div><h2>Policy posture</h2><p>Candidate hiện tại</p></div></div>
-        <div className="posture-line"><span>Default inter-zone</span><Badge tone={config?.candidate.default_deny ? "high" : "medium"}>{config?.candidate.default_deny ? "DENY" : "ALLOW"}</Badge></div>
-        <div className="posture-line"><span>Policies bật</span><strong>{config?.candidate.policies.filter((policy) => policy.enabled).length ?? 0}</strong></div>
-        <div className="posture-line"><span>Security profiles</span><strong>{config?.candidate.security_profiles.length ?? 0}</strong></div>
+        <div className="panel-heading"><div><h2>Policy posture</h2><p>Running đang áp dụng; Candidate được ghi riêng</p></div></div>
+        <div className="posture-line"><span>Default inter-zone</span><Badge tone={config?.running.default_deny ? "high" : "medium"}>{config?.running.default_deny ? "DENY" : "ALLOW"}</Badge></div>
+        <div className="posture-line"><span>Policies bật</span><strong>{config?.running.policies.filter((policy) => policy.enabled).length ?? 0}</strong></div>
+        <div className="posture-line"><span>Security profiles</span><strong>{config?.running.security_profiles.length ?? 0}</strong></div>
         <div className="posture-line"><span>Candidate</span><Badge tone={config && objectChanged(config.running, config.candidate) ? "medium" : "low"}>{config && objectChanged(config.running, config.candidate) ? "Chờ commit" : "Đồng bộ"}</Badge></div>
       </section>
     </div>
@@ -907,7 +918,7 @@ function MetricCard({ label, value, detail, icon, tone, onClick }: { label: stri
   return <button className="metric-card" onClick={onClick}><span className={cx("metric-icon", tone)}><Icon name={icon}/></span><div><span>{label}</span><strong>{value}</strong><small>{detail}</small></div><Icon name="chevron" size={15}/></button>;
 }
 
-export function SessionsPage({ sessions, sourceStatus, connectionType = "FORWARD", onConnectionType, onTerminate, onNeedAccess, onFollow }: { sessions: Session[]; sourceStatus?: SourceStatus; connectionType?: "FORWARD" | "IN" | "OUT"; onConnectionType?: (kind: "FORWARD" | "IN" | "OUT") => void; onTerminate: (id: string) => Promise<boolean>; onNeedAccess: () => void; onFollow?: (id: string) => void }) {
+export function SessionsPage({ sessions, sourceStatus, connectionType = "FORWARD", onConnectionType, onTerminate, onNeedAccess, onFollow }: { sessions: Session[]; sourceStatus?: SourceStatus; connectionType?: "FORWARD" | "IN" | "OUT" | "ALL"; onConnectionType?: (kind: "FORWARD" | "IN" | "OUT" | "ALL") => void; onTerminate: (id: string) => Promise<boolean>; onNeedAccess: () => void; onFollow?: (id: string) => void }) {
   const canOperate = useActionPermission("operator");
   const [query, setQuery] = useState("");
   const [decision, setDecision] = useState("ALL");
@@ -917,7 +928,7 @@ export function SessionsPage({ sessions, sourceStatus, connectionType = "FORWARD
 
   const filtered = useMemo(() => sessions.filter((session) => {
     const haystack = `${session.client_ip} ${session.server_ip} ${session.application} ${session.policy_id} ${session.id}`.toLowerCase();
-    return session.connection_type === connectionType && haystack.includes(query.toLowerCase()) && (decision === "ALL" || session.decision === decision);
+    return (connectionType === "ALL" || session.connection_type === connectionType) && haystack.includes(query.toLowerCase()) && (decision === "ALL" || session.decision === decision);
   }), [connectionType, decision, query, sessions]);
 
   const detailRequest = useRef<{ generation: number; controller?: AbortController }>({ generation: 0 });
@@ -959,10 +970,11 @@ export function SessionsPage({ sessions, sourceStatus, connectionType = "FORWARD
     {sourceStatus?.error && <p role="status">sessions: Dữ liệu cũ · {sourceStatus.updated ? formatDate(sourceStatus.updated) : "chưa đọc thành công"}</p>}
     <section className="toolbar panel compact">
       <div className="search-box"><Icon name="search" size={16}/><input aria-label="Tìm session" placeholder="Tìm IP, ứng dụng, policy hoặc session ID…" value={query} onChange={(event) => setQuery(event.target.value)}/>{query && <button aria-label="Xóa tìm kiếm" onClick={() => setQuery("")}><Icon name="close" size={13}/></button>}</div>
-      <div className="filter-group"><select aria-label="Lọc decision" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="ALL">Mọi decision</option><option>ALLOW</option><option>DROP</option><option>REJECT</option><option>RATE_LIMIT</option><option>RESET_SESSION</option><option>TEMP_BLOCK</option></select><select aria-label="Lọc loại kết nối" value={connectionType} onChange={(event) => onConnectionType?.(event.target.value as "FORWARD" | "IN" | "OUT")}><option value="FORWARD">FORWARD</option><option value="IN">IN</option><option value="OUT">OUT</option></select></div>
+      <div className="filter-group"><select aria-label="Lọc decision" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="ALL">Mọi decision</option><option>ALLOW</option><option>DROP</option><option>REJECT</option><option>RATE_LIMIT</option><option>RESET_SESSION</option><option>TEMP_BLOCK</option></select><select aria-label="Lọc loại kết nối" value={connectionType} onChange={(event) => onConnectionType?.(event.target.value as "FORWARD" | "IN" | "OUT" | "ALL")}><option value="FORWARD">FORWARD</option><option value="IN">IN</option><option value="OUT">OUT</option><option value="ALL">Tất cả loại kết nối</option></select></div>
       <span className="result-count">{filtered.length}/{sessions.length} sessions</span>
     </section>
 
+    <p className="muted">IN/OUT là kết nối local vào/ra firewall; policy FORWARD không áp dụng. Decision/path thiếu dữ liệu không đồng nghĩa lỗi hoặc đã ALLOW. Bảng chỉ hiển thị trang được API trả về.</p>
     <section className="panel table-panel">
       <div className="table-scroll"><table><thead><tr><th>Client</th><th>Server</th><th>App / Protocol</th><th>Zones</th><th>Risk</th><th>Decision</th><th>Path</th><th/></tr></thead><tbody>
 		{filtered.map((session) => <tr className="clickable-row" key={session.id} onClick={() => void openDetail(session.id)}><td><strong className="mono">{session.client_ip}</strong><small>:{session.client_port}</small></td><td><strong className="mono">{session.server_ip}</strong><small>:{session.server_port}</small></td><td><strong>{session.inspection ? <ApplicationBadge inspection={session.inspection}/> : session.application_available ? session.application : "Unavailable"}</strong><small>{session.protocol?.toUpperCase()} · {session.tcp_state || "active"} {session.inspection && <>· <InspectionBadge inspection={session.inspection}/></>}</small></td><td><span className="zone-route"><Badge>{session.source_zone || "unknown"}</Badge><span>→</span><Badge>{session.destination_zone || "unknown"}</Badge></span></td><td><span className={cx("risk-value", session.risk_available && riskClass(session.risk_score))}>{session.risk_available ? session.risk_score : "Unavailable"}</span></td><td><Badge tone={session.decision === "ALLOW" ? "low" : session.decision ? "critical" : "medium"}>{session.decision || (session.decision_status === "INVALIDATED" ? "INVALIDATED" : "UNAVAILABLE")}</Badge></td><td><span className={cx("path-label", session.path_classification === "FAST" ? "fast" : session.path_classification === "INSPECT" ? "inspect" : "unavailable")} title={session.fast_path_reason}><i/>{session.path_classification === "UNAVAILABLE" ? "Unavailable" : session.path_classification === "FAST" ? "Fast" : "Inspect"}</span></td><td><div className="session-actions"><button className="text-button" title="Xem chi tiết session" onClick={(event) => { event.stopPropagation(); void openDetail(session.id); }}>Chi tiết</button>{onFollow && <button className="text-button" title={`Theo dõi ${session.id}`} onClick={(event) => { event.stopPropagation(); onFollow(session.id); }}>Theo dõi</button>}<button className="icon-button danger-hover" title="Kết thúc session" disabled={!canOperate || terminating === session.id} onClick={(event) => { event.stopPropagation(); void terminate(session.id); }}>{terminating === session.id ? <span className="spinner"/> : <Icon name="close" size={15}/>}</button></div></td></tr>)}
@@ -976,10 +988,13 @@ export function SessionsPage({ sessions, sourceStatus, connectionType = "FORWARD
 function SessionDrawer({ detail, loading, onClose, onTerminate, onFollow }: { detail: SessionDetail | null; loading: boolean; onClose: () => void; onTerminate: (id: string) => Promise<void>; onNeedAccess: () => void; onFollow?: (id: string) => void }) {
   const session = detail?.session;
   const context = detail?.security_context;
-  return <div className="drawer-layer"><button className="drawer-scrim" aria-label="Đóng chi tiết" onClick={onClose}/><aside className="drawer" aria-label="Chi tiết session"><div className="drawer-header"><div><span className="eyebrow">SESSION DETAIL</span><h2>{session?.application || "Đang tải…"}</h2></div><button className="icon-button" aria-label="Đóng" onClick={onClose}><Icon name="close"/></button></div>
+  return <div className="drawer-layer"><button className="drawer-scrim" aria-label="Đóng chi tiết" onClick={onClose}/><aside className="drawer" aria-label="Chi tiết session"><div className="drawer-header"><div><span className="eyebrow">SESSION DETAIL</span><h2>{session ? `${formatEndpoint(session.client_ip, session.client_port)} → ${formatEndpoint(session.server_ip, session.server_port)}` : "Đang tải…"}</h2></div><button className="icon-button" aria-label="Đóng" onClick={onClose}><Icon name="close"/></button></div>
     {loading || !session || !context ? <div className="drawer-loading"><span className="spinner large"/></div> : <div className="drawer-body">
       <div className="risk-summary"><div className={cx("risk-orb", session.risk_available && riskClass(session.risk_score))}><strong>{session.risk_available ? session.risk_score : "—"}</strong><span>RISK</span></div><div><Badge tone={session.decision === "ALLOW" ? "low" : session.decision ? "critical" : "medium"}>{session.decision || (session.decision_status === "INVALIDATED" ? "INVALIDATED" : "UNAVAILABLE")}</Badge><h3>{session.risk_available ? context.risk.level || "Unknown risk" : "Risk engine chưa thuộc M3"}</h3><p>{context.policy.reason || session.decision_reason || session.policy_id || "Decision chưa khả dụng"}</p></div></div>
       <DetailSection title="Kết nối"><DetailPair label="Client" value={formatEndpoint(session.client_ip, session.client_port)}/><DetailPair label="Server" value={formatEndpoint(session.server_ip, session.server_port)}/><DetailPair label="Loại kết nối" value={session.connection_type || "Unavailable"}/><DetailPair label="Zone" value={`${session.source_zone} → ${session.destination_zone}`}/><DetailPair label="Protocol" value={`${session.protocol?.toUpperCase()} · ${session.tcp_state || "—"}`}/><DetailPair label="Bắt đầu" value={formatDate(session.start_time)}/><DetailPair label="Lần cuối" value={relativeTime(session.last_seen)}/></DetailSection>
+      <DetailSection title="Định danh & NAT"><DetailPair label="Session ID" value={session.id}/>{([
+        ["Original · trước NAT", session.original_tuple], ["Reply · chiều trả về", session.reply_tuple], ["Translated · sau NAT", session.translated_tuple],
+      ] as const).map(([label, tuple]) => <DetailPair key={label} label={label} value={tuple ? `${formatEndpoint(tuple.src_ip, tuple.src_port)} → ${formatEndpoint(tuple.dst_ip, tuple.dst_port)} · ${tuple.protocol}` : "Nguồn chưa cung cấp"}/>)}</DetailSection>
       {session.application_confidence_available && <DetailSection title="Ứng dụng"><DetailPair label="Confidence do nguồn báo cáo" value={`${Number((session.application_confidence * 100).toFixed(2))}%`}/></DetailSection>}
       <DetailSection title="Lưu lượng">
         <div className="traffic-pair">
@@ -1007,7 +1022,8 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function DetailPair({ label, value }: { label: string; value: string }) { return <div className="detail-pair"><span>{label}</span><strong>{value}</strong></div>; }
 
 type ThreatTab = "events" | "blocks" | "reputation" | "audit";
-function ThreatsPage({ monitor, blocks, reputation, audit, onAddBlock, onDeleteBlock, onAddReputation, onDeleteReputation, followedSession, onStopFollowing, health, inspection }: {
+function ThreatsPage({ initialTab = "events", monitor, blocks, reputation, audit, onAddBlock, onDeleteBlock, onAddReputation, onDeleteReputation, followedSession, onStopFollowing, health, inspection }: {
+  initialTab?: ThreatTab;
   monitor: EventMonitor;
   blocks: TemporaryBlock[];
   reputation: ReputationEntry[];
@@ -1021,7 +1037,8 @@ function ThreatsPage({ monitor, blocks, reputation, audit, onAddBlock, onDeleteB
   onAddReputation: (entry: ReputationEntry) => Promise<boolean>;
   onDeleteReputation: (indicator: string) => Promise<boolean>;
 }) {
-  const [tab, setTab] = useState<ThreatTab>("events");
+  const [tab, setTab] = useState<ThreatTab>(initialTab);
+  useEffect(() => setTab(initialTab), [initialTab]);
   const [blockForm, setBlockForm] = useState({ indicator: "", reason: "Manual block", minutes: 15 });
   const [repForm, setRepForm] = useState({ indicator: "", indicator_type: "IP", reputation_score: 80, category: "malicious" });
   const [saving, setSaving] = useState(false);
@@ -1124,7 +1141,7 @@ export function PolicyPage({ config, capabilities, onSave, onSaveProfiles, onVal
   return <div className="page-stack">
     <ConfigStatusBar config={config} dirty={dirty} comment={comment} onComment={setComment} busy={busy} onValidate={async () => { setBusy("validate"); await onValidate(); setBusy(""); }} onCommit={async () => { setBusy("commit"); const ok = await onCommit(comment); setBusy(""); if (ok) setComment(""); }} onRollback={async () => { setBusy("rollback"); await onRollback(); setBusy(""); }}/>
     <section className="panel table-panel">
-      <div className="panel-heading padded"><div><h2>Security policy rules</h2><p>Ưu tiên số nhỏ được đánh giá trước; default {config?.candidate.default_deny ? "deny" : "allow"}</p></div><div className="panel-heading-actions"><Button variant="ghost" icon="configuration" title="Mở trình soạn thảo nâng cao cho cùng Candidate hiện tại" onClick={onOpenAdvanced}>Mở JSON nâng cao</Button><Button permission="operator" variant="primary" icon="plus" onClick={() => setEditing(defaultPolicy)}>Thêm policy</Button></div></div>
+      <div className="panel-heading padded"><div><h2>Security policy rules</h2><p>Ưu tiên số nhỏ được đánh giá trước; default {config?.running.default_deny ? "deny" : "allow"}</p></div><div className="panel-heading-actions"><Button variant="ghost" icon="configuration" title="Mở trình soạn thảo nâng cao cho cùng Candidate hiện tại" onClick={onOpenAdvanced}>Mở JSON nâng cao</Button><Button permission="operator" variant="primary" icon="plus" onClick={() => setEditing(defaultPolicy)}>Thêm policy</Button></div></div>
       <div className="table-scroll"><table><thead><tr><th>Thứ tự</th><th>Policy</th><th>Source → Destination</th><th>Service / App</th><th>Milestone</th><th>Action</th><th>Scope</th><th>Trạng thái</th><th/></tr></thead><tbody>{policies.map((policy) => { const scope = (policy.scope || "SESSION").toUpperCase(); const profile = config?.candidate.security_profiles.find((item) => item.id === policy.security_profile_id); const m2Compatible = scope === "SESSION" && !policy.applications?.length && !policy.security_profile_id && policy.minimum_risk == null && policy.maximum_risk == null && ["ALLOW", "DROP", "REJECT"].includes(policy.action.toUpperCase()); const m3Compatible = scope === "SESSION" && policy.minimum_risk == null && policy.maximum_risk == null && (!policy.security_profile_id || Boolean(profile?.inspection)); return <tr key={policy.id} className={!policy.enabled ? "disabled-row" : ""}><td><span className="priority-box">{policy.priority}</span></td><td><strong>{policy.name}</strong><small className="mono">{policy.id}</small></td><td><span className="zone-route"><span>{policy.source_zones?.join(", ") || "any"}</span><span>→</span><span>{policy.destination_zones?.join(", ") || "any"}</span></span></td><td><strong>{policy.services?.join(", ") || "any"}</strong><small className="field-hint">Ví dụ: tcp:80, tcp:443, udp:53</small><small className="field-hint">{policy.applications?.length ? `Apps: ${policy.applications.join(", ")} · async restrict` : "Không giới hạn application"}</small></td><td><Badge tone={m2Compatible || m3Compatible ? "low" : "critical"}>{m2Compatible ? "M2" : m3Compatible ? `M3 ${profile?.inspection?.mode ?? "L3/L4"}` : "Invalid"}</Badge></td><td><Badge tone={policy.action === "ALLOW" ? "low" : "critical"}>{policy.action}</Badge></td><td>{scope}</td><td><button className={cx("toggle", policy.enabled && "on")} aria-label={policy.enabled ? "Tắt policy" : "Bật policy"} disabled={!canOperate || busy === policy.id} onClick={() => void togglePolicy(policy)}><i/></button></td><td><div className="row-actions"><button className="icon-button" title="Sửa" disabled={!canOperate} onClick={() => setEditing(policy)}><Icon name="edit" size={15}/></button><button className="icon-button danger-hover" title="Xóa" disabled={!canOperate} onClick={() => void deletePolicy(policy)}><Icon name="trash" size={15}/></button></div></td></tr>; })}{!policies.length && <tr><td colSpan={9}><EmptyState icon="policy" title="Chưa có policy" description="Thêm rule đầu tiên; traffic liên zone vẫn theo default action."/></td></tr>}</tbody></table></div>
     </section>
     <section className="panel"><div className="panel-heading"><div><h2>M3 inspection profiles</h2><p>IDS sao chép traffic qua NFLOG; IPS dùng NFQUEUE fail-open. DPI, ML, WAF và TLS decryption chưa thuộc M3.</p></div>{onSaveProfiles && <Button permission="admin" variant="ghost" icon="plus" onClick={() => setEditingProfile(defaultProfile)}>Thêm profile M3</Button>}</div><div className="setting-list">{config?.candidate.security_profiles.filter((profile) => profile.inspection).map((profile) => <div key={profile.id}><span><strong>{profile.name}</strong><small>{profile.id} · {profile.inspection?.ruleset_id}</small></span><span><Badge tone={profile.inspection?.mode === "IPS" ? "critical" : "blue"}>{profile.inspection?.mode}</Badge> <button className="icon-button" title="Sửa profile" disabled={!canAdmin} onClick={() => setEditingProfile(profile)}><Icon name="edit" size={14}/></button></span></div>)}{!config?.candidate.security_profiles.some((profile) => profile.inspection) && <p className="muted">Chưa có M3 inspection profile trong Candidate.</p>}</div></section>
@@ -1272,7 +1289,7 @@ export function NetworkPage({ config, canEdit, onSave, onValidate, onCommit, onR
   </div>;
 }
 
-type ConfigurationDraft = { editor: string; dirty: boolean };
+type ConfigurationDraft = { editor: string; dirty: boolean; baseCandidate?: string; baseVersion?: number };
 
 export function ConfigurationPage({ config, originPage, onBack, onSave, onValidate, onCommit, onRollback, draftRef }: { draftRef?: { current: ConfigurationDraft | null }; config: ConfigExport | null; originPage?: Page; onBack: (origin: Page) => void; onSave: (candidate: NGFWConfig) => Promise<boolean>; onValidate: () => Promise<boolean>; onCommit: (comment: string) => Promise<boolean>; onRollback: () => Promise<boolean> }) {
   const [editor, setEditor] = useState(() => draftRef?.current?.editor ?? "");
@@ -1281,13 +1298,17 @@ export function ConfigurationPage({ config, originPage, onBack, onSave, onValida
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState("");
   const saveInFlight = useRef(false);
+  const baseCandidate = useRef(draftRef?.current?.baseCandidate);
+  const baseVersion = useRef(draftRef?.current?.baseVersion);
+  const currentCandidate = config ? JSON.stringify(editableConfig(config.candidate)) : undefined;
+  const staleDraft = editorDirty && baseCandidate.current !== undefined && (baseCandidate.current !== currentCandidate || baseVersion.current !== config?.version.version);
   useEffect(() => {
-    if (draftRef) draftRef.current = { editor, dirty: editorDirty };
-  }, [draftRef, editor, editorDirty]);
+    if (draftRef) draftRef.current = { editor, dirty: editorDirty, baseCandidate: baseCandidate.current, baseVersion: baseVersion.current };
+  }, [draftRef, editor, editorDirty, currentCandidate]);
 
 
   useEffect(() => {
-    if (config && !editorDirty) setEditor(JSON.stringify(editableConfig(config.candidate), null, 2));
+    if (config && !editorDirty) { setEditor(JSON.stringify(editableConfig(config.candidate), null, 2)); baseCandidate.current = JSON.stringify(editableConfig(config.candidate)); baseVersion.current = config.version.version; }
   }, [config, editorDirty]);
   const dirty = !!config && objectChanged(config.running, config.candidate);
   const changedSections = config ? [
@@ -1297,6 +1318,7 @@ export function ConfigurationPage({ config, originPage, onBack, onSave, onValida
 
   async function saveEditor() {
     if (saveInFlight.current) return;
+    if (staleDraft) { setParseError("Bản nền đã thay đổi ở phiên khác. Giữ/copy nháp và đọc lại Candidate trước khi lưu; không ghi đè bản cũ."); return; }
     try {
       const parsed = JSON.parse(editor) as NGFWConfig;
       setParseError("");
@@ -1330,6 +1352,7 @@ export function ConfigurationPage({ config, originPage, onBack, onSave, onValida
     }
     const runningText = JSON.stringify(editableConfig(config.running), null, 2);
     const candidateText = JSON.stringify(editableConfig(config.candidate), null, 2);
+    baseCandidate.current = JSON.stringify(editableConfig(config.candidate)); baseVersion.current = config.version.version;
     setEditor(runningText);
     setEditorDirty(runningText !== candidateText);
     setParseError("");
@@ -1339,8 +1362,9 @@ export function ConfigurationPage({ config, originPage, onBack, onSave, onValida
     {originPage && <div className="configuration-context"><button type="button" className="back-link" onClick={() => onBack(originPage)}>← Quay lại {pageShortLabel[originPage]}</button><nav className="breadcrumb" aria-label="Breadcrumb"><span>{pageShortLabel[originPage]}</span><Icon name="chevron" size={12}/><strong>Cấu hình JSON</strong></nav></div>}
     <section className="advanced-editor-note"><Icon name="configuration" size={17}/><div><strong>Advanced Configuration Editor</strong><span>Trang Chính sách và trình soạn thảo này dùng chung một Candidate backend và cùng quy trình Commit.</span></div></section>
     <ConfigStatusBar config={config} dirty={dirty} comment={comment} onComment={setComment} busy={busy} onValidate={async () => { setBusy("validate"); await onValidate(); setBusy(""); }} onCommit={async () => { setBusy("commit"); const ok = await onCommit(comment); setBusy(""); if (ok) setComment(""); }} onRollback={async () => { setBusy("rollback"); await onRollback(); setBusy(""); }}/>
+    {staleDraft && <p role="alert" className="inline-error">Bản nền đã đổi ở phiên khác; nháp được giữ nguyên và Save bị khóa. Sao chép nháp, đọc lại Candidate rồi đối chiếu trước khi lưu.</p>}
     <div className="config-layout">
-      <section className="panel editor-panel"><div className="panel-heading"><div><h2>Candidate JSON</h2><p>Trình soạn thảo → Lưu vào Candidate → Validate → Commit</p></div><div className="editor-actions"><Badge tone={editorDirty ? "medium" : "low"}>{editorDirty ? "Editor chưa lưu" : "Editor đồng bộ Candidate"}</Badge><Button variant="ghost" disabled={!config} title="Chỉ thay nội dung trình soạn thảo, không áp dụng cấu hình." onClick={loadRunningIntoEditor}>Nạp Running vào trình soạn thảo</Button><Button variant="ghost" title="Định dạng JSON trong trình soạn thảo" onClick={formatEditor}>Format</Button><Button permission="admin" variant="primary" icon="check" busy={busy === "save"} disabled={!editorDirty} title="Chỉ cập nhật Candidate backend; chưa Commit hoặc áp dụng dataplane" onClick={() => void saveEditor()}>Lưu vào Candidate</Button></div></div>{parseError && <div className="inline-error"><Icon name="warning" size={15}/>{parseError}</div>}<textarea className="code-editor" spellCheck={false} value={editor} onChange={(event) => { const value = event.target.value; setEditor(value); setEditorDirty(value !== (config ? JSON.stringify(editableConfig(config.candidate), null, 2) : "")); setParseError(""); }} aria-label="Candidate configuration JSON"/></section>
+      <section className="panel editor-panel"><div className="panel-heading"><div><h2>Candidate JSON</h2><p>Trình soạn thảo → Lưu vào Candidate → Validate → Commit</p></div><div className="editor-actions"><Badge tone={editorDirty ? "medium" : "low"}>{editorDirty ? "Editor chưa lưu" : "Editor đồng bộ Candidate"}</Badge><Button variant="ghost" disabled={!config} title="Chỉ thay nội dung trình soạn thảo, không áp dụng cấu hình." onClick={loadRunningIntoEditor}>Nạp Running vào trình soạn thảo</Button><Button variant="ghost" title="Định dạng JSON trong trình soạn thảo" onClick={formatEditor}>Format</Button><Button permission="admin" variant="primary" icon="check" busy={busy === "save"} disabled={!editorDirty || staleDraft} title="Chỉ cập nhật Candidate backend; chưa Commit hoặc áp dụng dataplane" onClick={() => void saveEditor()}>Lưu vào Candidate</Button></div></div>{parseError && <div className="inline-error"><Icon name="warning" size={15}/>{parseError}</div>}<textarea className="code-editor" spellCheck={false} value={editor} onChange={(event) => { const value = event.target.value; setEditor(value); setEditorDirty(value !== (config ? JSON.stringify(editableConfig(config.candidate), null, 2) : "")); setParseError(""); }} aria-label="Candidate configuration JSON"/></section>
       <aside className="config-aside">
         <section className="panel"><div className="panel-heading"><div><h2>Thay đổi</h2><p>So với running v{config?.version.version ?? 0}</p></div></div>{changedSections.length ? <div className="change-list">{changedSections.map((name) => <div key={name}><span className="change-dot"/><strong>{name}</strong><Badge tone="medium">Changed</Badge></div>)}</div> : <EmptyState icon="check" title="Không có thay đổi" description="Candidate đang giống running configuration."/>}</section>
         <section className="panel limits"><div className="panel-heading"><div><h2>Resource limits</h2><p>Giá trị candidate; HTTP/ML/inspection là reserved M3+</p></div></div><DetailPair label="Active sessions" value={formatNumber(config?.candidate.max_sessions)}/><DetailPair label="Event queue" value={formatNumber(config?.candidate.max_events_queue)}/><DetailPair label="HTTP body (M3+)" value={formatBytes(config?.candidate.max_http_body_inspection)}/><DetailPair label="HTTP headers (M3+)" value={formatBytes(config?.candidate.max_http_header_size)}/><DetailPair label="ML timeout (M3+)" value={`${config?.candidate.ml_timeout_millis ?? 0} ms`}/><DetailPair label="Inspection deadline (M3+)" value={`${config?.candidate.request_inspection_timeout_millis ?? 0} ms`}/></section>
@@ -1355,7 +1379,7 @@ function SystemPage({ access, live, config, token, user, onAccess, onSignOut }: 
   return <div className="page-stack">
     <section className="system-grid">{components.map(([name, item]) => <article className="system-card" key={name}><div className={cx("system-status-icon", item.status)}><Icon name={item.status === "down" ? "warning" : "check"}/></div><div><span>{name}</span><strong>{item.name || name}</strong><p>{item.message || "Component hoạt động bình thường"}</p><small>Cập nhật {relativeTime(item.updated_at)}</small></div><Badge tone={item.status === "down" ? "critical" : item.status === "degraded" ? "medium" : "low"}>{item.status}</Badge></article>)}</section>
     <div className="split-grid equal">
-      <section className="panel"><div className="panel-heading"><div><h2>Runtime protection</h2><p>Khả năng bảo vệ quan sát được từ API</p></div></div><div className="setting-list"><div><span>Management API</span><Badge tone={live.health ? "low" : "critical"}>{live.health ? "ONLINE" : "OFFLINE"}</Badge></div><div><span>ML inference</span><Badge tone={live.ml?.configured ? "low" : "medium"}>{live.ml?.configured ? "CONFIGURED" : "EXTERNAL / OFF"}</Badge></div><div><span>Event queue loss</span><strong>{formatNumber(live.stats?.event_queue_dropped)}</strong></div><div><span>Default inter-zone</span><Badge tone={config?.candidate.default_deny ? "low" : "critical"}>{config?.candidate.default_deny ? "DENY" : "ALLOW"}</Badge></div><div><span>Config version</span><strong>v{config?.version.version ?? 0}</strong></div></div></section>
+      <section className="panel"><div className="panel-heading"><div><h2>Runtime protection</h2><p>Khả năng bảo vệ quan sát được từ API</p></div></div><div className="setting-list"><div><span>Management API</span><Badge tone={live.health ? "low" : "critical"}>{live.health ? "ONLINE" : "OFFLINE"}</Badge></div><div><span>ML inference</span><Badge tone={live.ml?.configured ? "low" : "medium"}>{live.ml?.configured ? "CONFIGURED" : "EXTERNAL / OFF"}</Badge></div><div><span>Event queue loss</span><strong>{formatNumber(live.stats?.event_queue_dropped)}</strong></div><div><span>Default inter-zone</span><Badge tone={config?.running.default_deny ? "low" : "critical"}>{config?.running.default_deny ? "DENY" : "ALLOW"}</Badge></div><div><span>Config version</span><strong>v{config?.version.version ?? 0}</strong></div></div></section>
       <section className="panel access-panel"><div className="panel-heading"><div><h2>Quyền truy cập</h2><p>Thông tin xác thực chỉ được lưu trong browser local storage</p></div><span className={cx("large-avatar", (access.status === "account" || access.status === "api-token") && "unlocked")}>{user?.username?.slice(0, 2).toUpperCase() ?? <Icon name="lock"/>}</span></div><div className="access-summary"><DetailPair label="Danh tính" value={user?.username ?? (token ? "API token" : "Anonymous")}/><DetailPair label="Vai trò" value={accessLabel(access)}/><DetailPair label="Thao tác ghi" value={canAccess(access, "admin") ? "Quyền quản trị" : canAccess(access, "operator") ? "Quyền vận hành; không Commit" : "Đã khóa"}/></div><div className="button-row"><Button variant="primary" icon="lock" onClick={onAccess}>{token ? "Đổi thông tin xác thực" : "Mở quyền thay đổi"}</Button>{token && <Button variant="ghost" icon="logout" onClick={() => void onSignOut()}>Đăng xuất</Button>}</div></section>
     </div>
     {live.stats?.m2 && <M2RuntimeStatus stats={live.stats.m2}/>}
