@@ -1,6 +1,6 @@
 # M4 implementation status
 
-Baseline date: 2026-09-28; last updated 2026-10-23. This ledger tracks implementation separately from Ubuntu appliance acceptance. Historical task checkpoints below record their state at the time and are superseded by the current-status section at the end.
+Baseline date: 2026-09-28; last updated 2026-11-06. This ledger tracks implementation separately from Ubuntu appliance acceptance. Historical task checkpoints below record their state at the time and are superseded by the current-status section at the end.
 
 ## Source and worktree
 
@@ -652,3 +652,79 @@ version 219. M4 is OFF, no activation journal/selector/policy route remains,
 temporary secrets are removed, engine/API are active, and proxy/IDS/IPS are back
 to their entry inactive state. M4-22 onward remains unrun. See
 [repair, deployment and live evidence](../../artifacts/m4-forward-fix-20261030/RESULTS.md).
+
+## Decompression repair and continued LIVE acceptance — 2026-11-05
+
+Product commit `62d6e0e` fixes M4-21 at the proxy/engine boundary: decoded-byte
+and decompression-ratio limits retain PARTIAL coverage and use the oversize
+policy. OPEN no longer overrides `oversize_action=BLOCK`. Regression tests fail
+before the fix and pass afterward; full Linux Go tests/vet/build pass. The
+engine and proxy were deployed from an isolated VM worktree, preserving the
+older dirty checkout and exporting runtime RAM before their restart.
+
+The [2026-11-04 run](../../artifacts/m4-acceptance-20261104T085259Z/RESULTS.md)
+accepts M4-21–26, M4-36 and M4-38. It covers all four decompression policy
+combinations, independent decoded-byte/ratio caps, raw oversize/partial replay,
+400/431 parser rejection, timeout and crash under OPEN/CLOSE, real CA key UID
+permissions, and WebSocket rejection. A missed heartbeat-counter sample is
+retained and followed by a monitored recheck. It is not a detector fix.
+
+The [2026-11-05 run](../../artifacts/m4-continuation-20261105T005325Z/RESULTS.md)
+adds bounded queue item/byte overload, per-client and independent global
+capacity checks, API-outage enforcement, and synthetic-secret redaction checks
+in request/session/event/journal observations. It sends 65 verified TLS 1.3
+requests: 22 HTTP 200, 40 HTTP 503 overload rejections, and 3 HTTP 403 SQLi
+blocks. Cold-start worker RSS exceeded an initial diagnostic guard; the raw
+failure is retained and subsequent warm measurements are recorded. These are
+short pressure checks, not the M4-41 soak or M4-42 benchmark.
+
+No product source, binary or rule bytes changed in the latter run. M4 remains
+enabled at v257 with Running/Candidate contents and checksum equal to its v252
+baseline; the temporary second LAN client IP and selector are removed.
+Engine/proxy PIDs remain stable, and the API is active after its intentional
+stop/start. Two M3 PID-preservation checks failed during background EVE
+rotation/SIGHUP and subsequent sensor recovery; both sensors are healthy on
+readback. Those failures remain visible in the preservation report.
+
+The cumulative matrix is 27 PASS, 3 PARTIAL and 13 NOT_RUN, including historical
+results. M4 is not fully accepted; NAT, restart/rollback/activation failures,
+remaining TLS variants, QUIC, complete race/fuzz/web gates, soak and benchmark
+still require their listed evidence. New screenshots were taken in the NGFW VM
+using Wireshark/Xvfb, without operating the Windows desktop. Configuration,
+origin logs and exported evidence are retained; RAM history remains subject to
+its documented TTL and service lifetime.
+
+## 2026-11-05 continued VM acceptance — m4-continuation-20261105T152913Z
+
+Cumulative 39 PASS, 3 PARTIAL, 0 FAIL, 1 NOT_RUN. See [report](../../artifacts/m4-continuation-20261105T152913Z/RESULTS.md) and [ledger](../../artifacts/m4-continuation-20261105T152913Z/CASE_LEDGER.json). The new live checks cover M4-00/02, engine restart, QUIC behavior and a 20-minute soak. M4-40 passes after correcting the test to wait for multicast receive drain and compare observed timestamp presence; source adapter and deployed binaries are unchanged. M4-42 remains PARTIAL because one initial plaintext request reset; its separate recheck does not erase that failure. M4-12/30 remain partial and M4-35 still requires its full activation-failure/reboot proof. VM source changes were reviewed in a separate worktree; dirty appliance work was preserved.
+
+## 2026-11-06 VM continuation — m4-continuation-20261105T162636Z
+
+Current cumulative matrix: **41 PASS, 2 PARTIAL**; no full sign-off or claim that
+all 43 rows were rerun on one build. [Report](../../artifacts/m4-continuation-20261105T162636Z/RESULTS.md)
+and [ledger](../../artifacts/m4-continuation-20261105T162636Z/CASE_LEDGER.json).
+
+2630451 binds new proxy connections to the live conntrack incarnation through
+the reply tuple, including DNAT; 0ff1e96 defers binding until zone enrichment
+without bypassing a deny/revoke. Original clean false403 and reset traces are
+retained. The final reused-tuple run is 3000/3000 HTTP200; all 18 fresh-connection
+benchmark cells pass with 100 measured plus 5 warmup requests each.
+
+M4-35 now has real kernel failure/compensation, an actual interrupted journal
+and guest reboot, and postboot M1/M3/M4 traffic controls. The first boot failed
+because proxy/IDS/IPS units were disabled. Existing units were enabled and the
+entire interruption/reboot test repeated successfully. The approximately
+two-minute Ubuntu network-online wait and manually restarted Vite remain explicit.
+
+M4-12 has real standard-library TLS1.3 ECH controls: BYPASS200 verified and strict
+ECH clients reject DECRYPT OPEN/CLOSE with no HTTP origin/clean request evidence.
+Explicit TLS_METADATA_PARTIAL/ECH classification is still missing; the decrypted
+counter represents TLS termination and cannot prove ECH payload inspection.
+M4-30 remains partial for client/proxy/upstream NAT identity correlation.
+
+Final Running/Candidate contents match baseline at v301. API/proxy/rules/YAML,
+addresses/routes and the older dirty appliance checkout are preserved; only
+engine was rebuilt/deployed from the reviewed source. RAM history was exported
+before intentional restarts/reboots. Product logs/rules/profiles were not deleted;
+proxy/IDS/IPS autostart is intentionally retained. Source/docs go to GitHub and
+artifacts stay local.
