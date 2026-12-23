@@ -1,0 +1,23 @@
+{
+  "src/HttpRequest.h": "0801eb1cb61a7953f79fa70773614b12ab982f4bb962a552ebf1c69b4a2a07a7",
+  "src/HttpRequest.cc": "718dcc8cdf3cc5eaf25999cb2a1ba37c6cedfe32dd28af9a825f03cc396ab487",
+  "src/client_side.h": "fcb013da76f7c26a4f0077f598ebb12b19c567dab03229d81138c64a99514035",
+  "src/client_side.cc": "22bd2aeca0a390233c25e935fb0bc802fe36e003a9af0b94844468af46999a86",
+  "src/client_side_request.h": "a223cdb9696fb7a17f96da5ea64e07d15eb2863854bf6f32ecdf4f94250146ac",
+  "src/client_side_request.cc": "4520dfce14af6a1aa38cdc743bc5baab0cec35912cf82cb297370df484be67f7",
+  "src/client_side_reply.cc": "04d8ba2098a38f72bd5c19a00983335593364776ab910b1de9e549a7c6f0ce3a",
+  "src/adaptation/icap/ModXact.cc": "d4707dced82539ea6e8f0cedaab0892c109961e6b6e982544b772eb4124baf17",
+  "src/http.h": "57c1c7d5845efa504ad21538f34d219a213ec976d5317375e95ccec531a38f2a",
+  "src/http.cc": "3a8b9740dacd9bc2f90570bca5d10381d47d1df9db2124dee9e2ebc6d5c81436",
+  "src/FwdState.cc": "ff121f83648db643340c519ad61691d30659520a9dbaacfc3018a4885fdd035b",
+  "src/clients/Client.cc": "51791411e3484ac9a85e2db2d91f9a3cd5e82f7e8671cc3a7c8102080d52826f",
+  "src/Makefile.am": "f4cb6c45e1dbaac6c67591e4d0c5a5e46ab0eb4d9def00f90b0e1e3c8f4d8e31",
+  "src/Makefile.in": "e94995e5c3ee5d417f54710b48075371cfc615626bc0cd6a886694e29a3966ea",
+  "src/BodyPipe.h": "910120bece2bb5fa33b50dee7e23d477a9f767797f604c849d10a3d5425150ba",
+  "src/BodyPipe.cc": "fa6b6ccbdd3947af84f148059f9d6cac949f7620a48e6ff2fdc26753fa9ce43e",
+  "src/comm/IoCallback.h": "02985ed0b60860a8990db08de549944ac3e97a1f180e8c10c144bbae7bae1aa0",
+  "src/comm/IoCallback.cc": "416325629d7e539fad64fc679d8881b0e4156530eb764df2d92eacdd75dcfe5d",
+  "src/ssl/PeekingPeerConnector.cc": "6464cee18e8543be80b318bcf0c936a05bd1bf3d7cf367dcef1e0d294c8809e9",
+  "src/security/BlindPeerConnector.cc": "a4ca40a3ac94c7f8821cd7922639517c84ea173977a0453d4613fa42b05c60ba",
+  "src/main.cc": "2a76c64f90db3929c748cc48cca02ca68ee3fea823533f59a80737ac0cab5332"
+}

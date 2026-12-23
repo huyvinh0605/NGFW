@@ -67,6 +67,8 @@ type RuntimeClient struct {
 	QueryTimeout     time.Duration
 	MutationTimeout  time.Duration
 	MaxResponseBytes int64
+	networkMu        sync.Mutex
+	networkCaps      *networkCapabilityCache
 }
 
 func NewRuntimeClient(socketPath string) *RuntimeClient {
@@ -100,6 +102,14 @@ func (c *RuntimeClient) call(ctx context.Context, operation string, value any, o
 			timeout = 2 * time.Second
 		}
 	}
+	policy, paired := ctx.Value(configPolicyKey{}).(configPolicy)
+	paired = paired && isConfigMutation(operation) && policy.file != nil
+	if paired {
+		timeout = time.Duration(domain.NetworkConfigMutationTimeoutMS) * time.Millisecond
+		if err := c.verifyConfigEndpoint(policy); err != nil {
+			return err
+		}
+	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	connection, err := (&net.Dialer{}).DialContext(callCtx, "unix", c.SocketPath)
@@ -107,7 +117,18 @@ func (c *RuntimeClient) call(ctx context.Context, operation string, value any, o
 		return fmt.Errorf("connect engine runtime: %w", err)
 	}
 	defer connection.Close()
-	_ = connection.SetDeadline(time.Now().Add(timeout))
+	if paired {
+		if err := c.verifyConfigEndpoint(policy); err != nil {
+			return err
+		}
+	}
+	// DialContext alone cannot interrupt a blocked read after connection setup.
+	// Respect HTTP/query cancellation for the complete request, not just dialing.
+	stopClose := context.AfterFunc(callCtx, func() { _ = connection.Close() })
+	defer stopClose()
+	if deadline, ok := callCtx.Deadline(); ok {
+		_ = connection.SetDeadline(deadline)
+	}
 	body, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -125,6 +146,9 @@ func (c *RuntimeClient) call(ctx context.Context, operation string, value any, o
 	}
 	var response runtimeResponse
 	if err := readRuntimeJSONLine(connection, maxResponse, &response); err != nil {
+		if callCtx.Err() != nil {
+			return callCtx.Err()
+		}
 		return fmt.Errorf("decode runtime response: %w", err)
 	}
 	if response.Version != RuntimeProtocolVersion || response.RequestID != requestID {
@@ -153,24 +177,48 @@ func (c *RuntimeClient) GetRunningConfig(ctx context.Context) (domain.Config, do
 	return out.Config, out.Version, err
 }
 func (c *RuntimeClient) CommitConfig(ctx context.Context, config domain.Config, expected uint64, author, comment, operationID string) (domain.ConfigVersion, error) {
+	ctx, err := c.negotiateConfigMutation(ctx, config.NetworkServices, operationID)
+	if err != nil {
+		return domain.ConfigVersion{}, err
+	}
+	operation, protectionEpoch, err := c.protectionMutation(ctx, config)
+	if err != nil {
+		return domain.ConfigVersion{}, err
+	}
+	operation, webEpoch, err := c.negotiateWebMutation(ctx, config, operation)
+	if err != nil {
+		return domain.ConfigVersion{}, err
+	}
 	var out domain.ConfigVersion
 	payload := struct {
-		Config      domain.Config `json:"config"`
-		Expected    uint64        `json:"expected_version"`
-		Author      string        `json:"author"`
-		Comment     string        `json:"comment"`
-		OperationID string        `json:"operation_id"`
-	}{config, expected, author, comment, operationID}
-	err := c.call(ctx, "commit_config", payload, &out, true)
+		Config          domain.Config `json:"config"`
+		Expected        uint64        `json:"expected_version"`
+		Author          string        `json:"author"`
+		Comment         string        `json:"comment"`
+		OperationID     string        `json:"operation_id"`
+		ProtectionEpoch string        `json:"protection_epoch,omitempty"`
+		WebEpoch        string        `json:"web_epoch,omitempty"`
+	}{config, expected, author, comment, operationID, protectionEpoch, webEpoch}
+	err = c.call(ctx, operation, payload, &out, true)
+	if err != nil && c != nil {
+		c.invalidateNetworkCapabilities()
+	}
 	return out, err
 }
 func (c *RuntimeClient) RollbackConfig(ctx context.Context, author, comment, operationID string) (domain.ConfigVersion, error) {
+	ctx, err := c.negotiateConfigMutation(ctx, nil, operationID)
+	if err != nil {
+		return domain.ConfigVersion{}, err
+	}
 	var out domain.ConfigVersion
-	err := c.call(ctx, "rollback_config", struct {
+	err = c.call(ctx, "rollback_config", struct {
 		Author      string `json:"author"`
 		Comment     string `json:"comment"`
 		OperationID string `json:"operation_id"`
 	}{author, comment, operationID}, &out, true)
+	if err != nil && c != nil {
+		c.invalidateNetworkCapabilities()
+	}
 	return out, err
 }
 func (c *RuntimeClient) ListSessions(ctx context.Context, query domain.SessionQuery) (domain.SessionPage, error) {
@@ -181,6 +229,14 @@ func (c *RuntimeClient) ListSessions(ctx context.Context, query domain.SessionQu
 func (c *RuntimeClient) GetSession(ctx context.Context, id string) (domain.RuntimeSession, error) {
 	var out domain.RuntimeSession
 	err := c.call(ctx, "get_session", map[string]string{"id": id}, &out, false)
+	return out, err
+}
+func (c *RuntimeClient) ReadSessionUpdates(ctx context.Context, id string, after uint64) (domain.SessionUpdatePage, error) {
+	var out domain.SessionUpdatePage
+	err := c.call(ctx, "read_session_updates", struct {
+		ID    string `json:"id"`
+		After uint64 `json:"after"`
+	}{id, after}, &out, false)
 	return out, err
 }
 func (c *RuntimeClient) SessionStats(ctx context.Context) (domain.RuntimeStats, error) {
@@ -194,7 +250,9 @@ func (c *RuntimeClient) RuntimeHealth(ctx context.Context) (domain.RuntimeHealth
 	return out, err
 }
 func (c *RuntimeClient) RevokeSession(ctx context.Context, id, reason string) error {
-	return c.call(ctx, "revoke_session", map[string]string{"id": id, "reason": reason}, nil, true)
+	// A new operation name prevents an older revoke-only engine from being
+	// mistaken for an acknowledged kernel state deletion during upgrades.
+	return c.call(ctx, "terminate_session", map[string]string{"id": id, "reason": reason}, nil, true)
 }
 func (c *RuntimeClient) AddTemporaryBlock(ctx context.Context, block domain.TemporaryBlock) error {
 	return c.call(ctx, "add_temporary_block", block, nil, true)
@@ -323,15 +381,14 @@ func (s *RuntimeServer) handle(parent context.Context, connection net.Conn) {
 		_ = writeRuntimeResponse(connection, runtimeResponse{Version: RuntimeProtocolVersion, RequestID: request.RequestID, Code: "IPC_VERSION_MISMATCH", Error: "unsupported runtime IPC version; rebuild ngfw-engine and ngfw-api"})
 		return
 	}
-	timeout := s.QueryTimeout
-	if isMutation(request.Operation) {
-		timeout = s.MutationTimeout
-	}
-	if timeout <= 0 {
-		timeout = 2 * time.Second
+	policyContext, timeout, policyErr := s.requestPolicy(parent, request.Operation)
+	if policyErr != nil {
+		_ = connection.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = writeRuntimeResponse(connection, runtimeResponse{Version: RuntimeProtocolVersion, RequestID: request.RequestID, Code: runtimeErrorCode(policyErr), Error: policyErr.Error()}, s.MaxResponseBytes)
+		return
 	}
 	_ = connection.SetDeadline(time.Now().Add(timeout + 5*time.Second))
-	callContext, cancel := context.WithTimeout(parent, timeout)
+	callContext, cancel := context.WithTimeout(policyContext, timeout)
 	defer cancel()
 	data, err := s.dispatch(callContext, request)
 	response := runtimeResponse{Version: RuntimeProtocolVersion, RequestID: request.RequestID, OK: err == nil}
@@ -392,11 +449,17 @@ func readRuntimeJSONLine(reader io.Reader, maxBytes int64, out any) error {
 }
 
 func runtimeErrorCode(err error) string {
+	var coded interface{ ErrorCode() string }
+	if errors.As(err, &coded) {
+		return coded.ErrorCode()
+	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "DEADLINE_EXCEEDED"
 	case errors.Is(err, domain.ErrSecurityEventNotFound) || errors.Is(err, domain.ErrRuntimeSessionNotFound):
 		return "NOT_FOUND"
+	case errors.Is(err, domain.ErrSessionWatchCapacity):
+		return "RESOURCE_EXHAUSTED"
 	default:
 		return "RUNTIME_ERROR"
 	}
@@ -404,21 +467,31 @@ func runtimeErrorCode(err error) string {
 
 func isMutation(operation string) bool {
 	switch operation {
-	case "commit_config", "rollback_config", "revoke_session", "add_temporary_block", "remove_temporary_block":
+	case "commit_config", "commit_protection_config", "commit_web_config", "rollback_config", "revoke_session", "terminate_session", "add_temporary_block", "remove_temporary_block":
 		return true
 	default:
 		return false
 	}
 }
 func decodePayload(request runtimeRequest, out any) error {
+	if request.Operation == "commit_web_config" {
+		return decodeWebMutation(request.Payload, out)
+	}
 	if len(request.Payload) == 0 {
 		return nil
 	}
 	return json.Unmarshal(request.Payload, out)
 }
 func (s *RuntimeServer) dispatch(ctx context.Context, request runtimeRequest) (json.RawMessage, error) {
+	if value, handled, err := s.dispatchProtection(ctx, request); handled {
+		return value, err
+	}
 	encode := func(value any) (json.RawMessage, error) { return json.Marshal(value) }
 	switch request.Operation {
+	case "web_mutation_capabilities":
+		return s.webCapabilities(ctx)
+	case "network_services.capabilities", "network_services.status":
+		return s.dispatchNetworkServices(ctx, request)
 	case "get_running_config":
 		config, version, err := s.Service.GetRunningConfig(ctx)
 		if err != nil {
@@ -428,15 +501,33 @@ func (s *RuntimeServer) dispatch(ctx context.Context, request runtimeRequest) (j
 			Config  domain.Config        `json:"config"`
 			Version domain.ConfigVersion `json:"version"`
 		}{config, version})
-	case "commit_config":
+	case "commit_config", "commit_protection_config", "commit_web_config":
 		var p struct {
-			Config      domain.Config `json:"config"`
-			Expected    uint64        `json:"expected_version"`
-			Author      string        `json:"author"`
-			Comment     string        `json:"comment"`
-			OperationID string        `json:"operation_id"`
+			Config          domain.Config `json:"config"`
+			Expected        uint64        `json:"expected_version"`
+			Author          string        `json:"author"`
+			Comment         string        `json:"comment"`
+			OperationID     string        `json:"operation_id"`
+			ProtectionEpoch string        `json:"protection_epoch,omitempty"`
+			WebEpoch        string        `json:"web_epoch,omitempty"`
 		}
 		if err := decodePayload(request, &p); err != nil {
+			return nil, err
+		}
+		if err := s.validateConfigMutation(ctx, p.Config.NetworkServices, p.OperationID); err != nil {
+			return nil, err
+		}
+		protectionOperation := request.Operation
+		if protectionOperation == "commit_web_config" {
+			protectionOperation = "commit_config"
+			if p.ProtectionEpoch != "" {
+				protectionOperation = "commit_protection_config"
+			}
+		}
+		if err := s.validateProtectionMutation(ctx, protectionOperation, p.ProtectionEpoch, p.Config); err != nil {
+			return nil, err
+		}
+		if err := s.validateWebMutation(ctx, request.Operation, p.WebEpoch, p.Config); err != nil {
 			return nil, err
 		}
 		version, err := s.Service.CommitConfig(ctx, p.Config, p.Expected, p.Author, p.Comment, p.OperationID)
@@ -451,6 +542,9 @@ func (s *RuntimeServer) dispatch(ctx context.Context, request runtimeRequest) (j
 			OperationID string `json:"operation_id"`
 		}
 		if err := decodePayload(request, &p); err != nil {
+			return nil, err
+		}
+		if err := s.validateConfigMutation(ctx, nil, p.OperationID); err != nil {
 			return nil, err
 		}
 		version, err := s.Service.RollbackConfig(ctx, p.Author, p.Comment, p.OperationID)
@@ -480,6 +574,23 @@ func (s *RuntimeServer) dispatch(ctx context.Context, request runtimeRequest) (j
 			return nil, err
 		}
 		return encode(result)
+	case "read_session_updates":
+		service, ok := s.Service.(domain.SessionUpdateReader)
+		if !ok {
+			return nil, errors.New("session update watches are unavailable")
+		}
+		var p struct {
+			ID    string `json:"id"`
+			After uint64 `json:"after"`
+		}
+		if err := decodePayload(request, &p); err != nil {
+			return nil, err
+		}
+		result, err := service.ReadSessionUpdates(ctx, p.ID, p.After)
+		if err != nil {
+			return nil, err
+		}
+		return encode(result)
 	case "session_stats":
 		result, err := s.Service.SessionStats(ctx)
 		if err != nil {
@@ -492,7 +603,7 @@ func (s *RuntimeServer) dispatch(ctx context.Context, request runtimeRequest) (j
 			return nil, err
 		}
 		return encode(result)
-	case "revoke_session":
+	case "revoke_session", "terminate_session":
 		var p struct {
 			ID     string `json:"id"`
 			Reason string `json:"reason"`

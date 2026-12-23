@@ -55,6 +55,7 @@ type Record struct {
 	TCPState        string
 	SeenReply       bool
 	Mark            uint32
+	ProxyUpstream   bool
 	Presence        Presence
 	ObservedAt      time.Time
 	RawState        string
@@ -67,11 +68,12 @@ type Event struct {
 }
 
 type Loss struct {
-	Reason   string
-	Count    uint64
-	At       time.Time
-	ResyncID uint64
-	Fatal    bool
+	QueueRejected bool
+	Reason        string
+	Count         uint64
+	At            time.Time
+	ResyncID      uint64
+	Fatal         bool
 }
 
 type EventSink interface {
@@ -85,7 +87,20 @@ type DumpLimits struct {
 	Deadline   time.Duration
 }
 
+type DumpFailure string
+
+const (
+	DumpFailureRecordLimit DumpFailure = "record_limit"
+	DumpFailureByteLimit   DumpFailure = "byte_limit"
+	DumpFailureTimeout     DumpFailure = "timeout"
+	DumpFailureInterrupted DumpFailure = "interrupted"
+	DumpFailureMalformed   DumpFailure = "malformed"
+	DumpFailureTransport   DumpFailure = "transport"
+	DumpFailureConsumer    DumpFailure = "consumer"
+)
+
 type DumpResult struct {
+	Failure  DumpFailure
 	Records  int
 	Bytes    int64
 	Complete bool
@@ -107,6 +122,12 @@ type Source interface {
 	Dump(context.Context, DumpLimits, func(Record) error) (DumpResult, error)
 	Get(context.Context, Identity) (Record, error)
 	Close() error
+}
+
+// DeleteSource removes one exact kernel incarnation, never a tuple-wide flush.
+// Success includes the case where that incarnation is already absent.
+type DeleteSource interface {
+	Delete(context.Context, Identity) error
 }
 
 // ReplyLookupSource resolves the current kernel incarnation independently of
@@ -165,7 +186,7 @@ func (f *FakeSource) Subscribe(ctx context.Context, sink EventSink) error {
 	f.mu.Unlock()
 	for _, ev := range queued {
 		if !sink.TryEnqueue(ev) {
-			sink.ReportLoss(Loss{Reason: "fake sink queue full", Count: 1, At: time.Now()})
+			sink.ReportLoss(Loss{QueueRejected: true, Reason: "event sink queue full", Count: 1, At: ev.Received})
 		}
 	}
 	go func() {
@@ -204,7 +225,7 @@ func (f *FakeSource) Emit(ev Event) error {
 	f.mu.Unlock()
 	for _, sink := range sinks {
 		if !sink.TryEnqueue(ev) {
-			sink.ReportLoss(Loss{Reason: "fake sink queue full", Count: 1, At: ev.Received})
+			sink.ReportLoss(Loss{QueueRejected: true, Reason: "event sink queue full", Count: 1, At: ev.Received})
 		}
 	}
 	return nil
@@ -265,7 +286,7 @@ func (f *FakeSource) Dump(ctx context.Context, limits DumpLimits, visit func(Rec
 		if result.Records >= limits.MaxRecords || result.Bytes+estimateRecordBytes(r) > limits.MaxBytes {
 			result.Complete = false
 			if result.Records >= limits.MaxRecords {
-				result.Reason = "record limit"
+				result.Reason, result.Failure = "record limit", DumpFailureRecordLimit
 			} else {
 				result.Reason = "byte limit"
 			}
@@ -339,6 +360,26 @@ func (f *FakeSource) LookupReply(ctx context.Context, reply domain.Tuple, zone u
 		return Record{}, ErrFlowNotFound
 	}
 	return *found, nil
+}
+
+func (f *FakeSource) Delete(ctx context.Context, id Identity) error {
+	record, err := f.Get(ctx, id)
+	if errors.Is(err, ErrFlowNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.closed {
+		return ErrSourceClosed
+	}
+	delete(f.records, record.Identity)
+	return nil
 }
 
 func (f *FakeSource) Close() error {

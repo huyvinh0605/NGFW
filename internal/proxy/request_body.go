@@ -26,6 +26,10 @@ type BufferedRequestBody struct {
 }
 
 func ReadGateRequestBody(ctx context.Context, source io.ReadCloser, max int) (*BufferedRequestBody, error) {
+	return readGateRequestBody(ctx, source, max, nil)
+}
+
+func readGateRequestBody(ctx context.Context, source io.ReadCloser, max int, lease *heldByteLease) (*BufferedRequestBody, error) {
 	if ctx == nil || max < 1 || max > 1<<20 {
 		return nil, inspection.ErrGateHTTPMalformed
 	}
@@ -37,7 +41,7 @@ func ReadGateRequestBody(ctx context.Context, source io.ReadCloser, max int) (*B
 	}
 	stop := context.AfterFunc(ctx, func() { _ = source.Close() })
 	defer stop()
-	buffered, err := io.ReadAll(io.LimitReader(source, int64(max)+1))
+	buffered, err := readReservedBody(source, max+1, lease)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -57,7 +61,9 @@ func (body *BufferedRequestBody) InspectionPrefix() ([]byte, bool) {
 	body.mu.Lock()
 	defer body.mu.Unlock()
 	limit := min(len(body.buffered), body.max)
-	return append([]byte(nil), body.buffered[:limit]...), body.oversize
+	prefix := make([]byte, limit)
+	copy(prefix, body.buffered[:limit])
+	return prefix, body.oversize
 }
 
 func (body *BufferedRequestBody) Close() error {
@@ -111,3 +117,43 @@ func (allocator *RequestIdentityAllocator) NormalizeBufferedRequest(request *htt
 	context.Truncated = oversize
 	return context, normalized, nil
 }
+
+// readReservedBody reserves both old and new backing arrays while growing.
+// At most max+1 raw bytes are read, preserving partial replay of the tail.
+func readReservedBody(source io.Reader, maximum int, lease *heldByteLease) ([]byte, error) {
+	var data []byte
+	noProgress := 0
+	for len(data) < maximum {
+		if len(data) == cap(data) {
+			capacity := min(max(cap(data)*2, 512), maximum)
+			if lease != nil && !lease.reserve(capacity) {
+				return nil, ErrHeldBytesFull
+			}
+			next := make([]byte, len(data), capacity)
+			copy(next, data)
+			if lease != nil {
+				lease.release(cap(data))
+			}
+			data = next
+		}
+		read, err := source.Read(data[len(data):cap(data)])
+		data = data[:len(data)+read]
+		if err == io.EOF {
+			return data, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if read == 0 {
+			noProgress++
+			if noProgress >= 100 {
+				return nil, io.ErrNoProgress
+			}
+		} else {
+			noProgress = 0
+		}
+	}
+	return data, nil
+}
+
+var ErrHeldBytesFull = errors.New("GATE_HELD_BYTES_FULL")

@@ -25,16 +25,20 @@ type requestGateCounters struct {
 // RequestGateStats is a lock-free snapshot for the T29 health endpoint.
 // Counters are verdict/availability facts, never request content.
 type RequestGateStats struct {
-	ActiveRequests int
-	Counters       map[string]uint64
+	ActiveRequests           int
+	HeldBytes, PeakHeldBytes int
+	Counters                 map[string]uint64
 }
 
 func (gate *HTTP1RequestGate) Stats() RequestGateStats {
 	if gate == nil {
 		return RequestGateStats{}
 	}
+	gate.mu.Lock()
+	held, peak := gate.heldBytes, gate.peakHeldBytes
+	gate.mu.Unlock()
 	c := &gate.counters
-	return RequestGateStats{ActiveRequests: int(c.activeRequests.Load()), Counters: map[string]uint64{
+	return RequestGateStats{HeldBytes: held, PeakHeldBytes: peak, ActiveRequests: int(c.activeRequests.Load()), Counters: map[string]uint64{
 		"intercepted":               c.intercepted.Load(),
 		"request_allowed":           c.requestAllowed.Load(),
 		"request_blocked":           c.requestBlocked.Load(),

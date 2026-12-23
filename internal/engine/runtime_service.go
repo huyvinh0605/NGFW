@@ -22,9 +22,12 @@ import (
 // Apply is supplied by the engine command and is the only path that mutates
 // Linux dataplane state.
 type RuntimeServiceAdapter struct {
-	Runtime *Runtime
-	Gate    *GateService
-	Config  *config.Manager
+	webActivation *WebActivation
+	Runtime       *Runtime
+	Gate          *GateService
+	Config        *config.Manager
+	// Optional cached M5 read surface. This alone does not authorize activation.
+	NetworkServices NetworkServicesRuntimeReader
 	// CacheOptions reads the generation and mark layout of the applied ruleset.
 	CacheOptions func() (dataplane.M2CompileOptions, uint64)
 	Apply        func(context.Context, domain.Config) error
@@ -49,6 +52,8 @@ type RuntimeServiceAdapter struct {
 	applyMu               sync.Mutex
 	mu                    sync.Mutex
 	receipts              map[string]domain.ConfigVersion
+	routing               *NetworkServicesCoordinator
+	admission             *AdmissionRuntime
 }
 
 func NewRuntimeServiceAdapter(runtime *Runtime, manager *config.Manager, apply func(context.Context, domain.Config) error) *RuntimeServiceAdapter {
@@ -56,6 +61,9 @@ func NewRuntimeServiceAdapter(runtime *Runtime, manager *config.Manager, apply f
 }
 
 func (s *RuntimeServiceAdapter) applyConfig(ctx context.Context, value domain.Config, generation uint64) error {
+	if s.routing != nil {
+		return s.routing.Apply(ctx, value, generation)
+	}
 	if s.ApplyGeneration != nil {
 		return s.ApplyGeneration(ctx, value, generation)
 	}
@@ -66,10 +74,30 @@ func (s *RuntimeServiceAdapter) applyConfig(ctx context.Context, value domain.Co
 }
 
 func (s *RuntimeServiceAdapter) finalizeConfig(ctx context.Context, value domain.Config, generation uint64) error {
-	if s.FinalizeActivation == nil {
+	finalize := s.FinalizeActivation
+	if s.routing != nil {
+		finalize = s.routing.Finalize
+	}
+	if finalize == nil {
+		if domain.RequiresWebRuntime(value) {
+			return domain.ErrWebUnavailable
+		}
 		return nil
 	}
-	return s.FinalizeActivation(ctx, value, generation)
+	if domain.RequiresWebRuntime(value) {
+		if s.webActivation == nil {
+			return domain.ErrWebUnavailable
+		}
+		if err := s.Gate.FinalizeWebGeneration(ctx, value, generation, s.webActivation.deployment.StateDir, finalize); err != nil {
+			return err
+		}
+	} else if err := finalize(ctx, value, generation); err != nil {
+		return err
+	}
+	if s.webActivation != nil {
+		return s.webActivation.Finish(value, generation)
+	}
+	return nil
 }
 
 // pauseInspection serializes dynamic M3 set updates with the complete
@@ -103,11 +131,21 @@ func (s *RuntimeServiceAdapter) resumeInspection(current *InspectionRuntime, cha
 func (s *RuntimeServiceAdapter) restoreAfterActivationFailure(author, comment string) (domain.ConfigVersion, []domain.RuntimeSession, error) {
 	restoreCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	if s.routing != nil || s.webActivation != nil {
+		target, ok := s.Config.RollbackTarget()
+		generation := s.Config.Version().Version
+		if !ok || generation == ^uint64(0) {
+			return s.Config.Version(), nil, errors.New("M5_RECOVERY_REQUIRED: no bounded restoration target")
+		}
+		if err := s.prepareConfig(restoreCtx, target, generation+1, true); err != nil {
+			return s.Config.Version(), nil, err
+		}
+	}
 	restored, restoreErr := s.Config.RollbackWithGeneration(restoreCtx, author, comment, s.applyConfig)
 	if restoreErr != nil || s.Runtime == nil {
 		return restored, nil, restoreErr
 	}
-	program, compileErr := compileRuntimeProgram(s.Config.Running(), restored.Version)
+	program, compileErr := s.compileProgram(s.Config.Running(), restored.Version)
 	if compileErr != nil {
 		return restored, nil, compileErr
 	}
@@ -150,14 +188,21 @@ func (s *RuntimeServiceAdapter) GetRunningConfig(context.Context) (domain.Config
 	if s.Config == nil {
 		return domain.Config{}, domain.ConfigVersion{}, errors.New("configuration manager unavailable")
 	}
-	return s.Config.Running(), s.Config.Version(), nil
+	c, version := s.Config.RunningSnapshot()
+	return c, version, nil
 }
 
 func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain.Config, expected uint64, author, comment, operationID string) (domain.ConfigVersion, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
+	if s.routing != nil && s.Gate != nil {
+		defer s.Gate.CompleteGatePreparation()
+	}
 	if s.Config == nil || (s.Apply == nil && s.ApplyGeneration == nil) {
 		return domain.ConfigVersion{}, errors.New("privileged activation unavailable")
+	}
+	if err := s.validateRoutingActivation(desired); err != nil {
+		return s.Config.Version(), err
 	}
 	if operationID != "" {
 		s.mu.Lock()
@@ -166,6 +211,9 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 			return version, nil
 		}
 		s.mu.Unlock()
+	}
+	if expected != s.Config.Version().Version {
+		return s.Config.Version(), fmt.Errorf("config version conflict: expected %d, running %d", expected, s.Config.Version().Version)
 	}
 	if errs := config.ExactDuplicatePolicyErrorsForConfig(desired); len(errs) > 0 {
 		return s.Config.Version(), errors.New(strings.Join(errs, "; "))
@@ -185,17 +233,18 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 			return s.Config.Version(), errors.New("policy generation exhausted")
 		}
 		var compileErr error
-		compiled, compileErr = compileRuntimeProgram(desired, expected+1)
+		compiled, compileErr = s.compileProgram(desired, expected+1)
 		if compileErr != nil {
 			return s.Config.Version(), compileErr
 		}
 	}
-	if s.BeforeActivate != nil {
+	if s.BeforeActivate != nil || s.routing != nil || s.webActivation != nil {
 		if expected == ^uint64(0) {
 			return s.Config.Version(), errors.New("policy generation exhausted")
 		}
-		if err := s.BeforeActivate(ctx, desired, expected+1); err != nil {
-			return s.Config.Version(), fmt.Errorf("inspection activation preflight: %w", err)
+		if err := s.prepareConfig(ctx, desired, expected+1, false); err != nil {
+			_, recoveryErr := s.recoverUnpublishedWeb()
+			return s.Config.Version(), errors.Join(fmt.Errorf("inspection activation preflight: %w", err), recoveryErr)
 		}
 	}
 	inspectionRuntime := s.pauseInspection()
@@ -207,6 +256,9 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 	}()
 	version, err := s.Config.CommitWithGeneration(ctx, author, comment, expected, s.applyConfig)
 	if err != nil {
+		if handled, restoreErr := s.recoverUnpublishedWeb(); handled {
+			return version, errors.Join(err, restoreErr)
+		}
 		finalizeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		finalizeErr := s.finalizeConfig(finalizeCtx, s.Config.Running(), s.Config.Version().Version)
 		cancel()
@@ -227,7 +279,7 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 				gateHeld = false
 			}
 			if restoreErr == nil {
-				restoreErr = s.finishRestoredActivation(restored, false)
+				restoreErr = s.finishRestoredActivation(restored, domain.RequiresWebRuntime(s.Config.Running()))
 			}
 			if restoreErr == nil {
 				return restored, activateErr
@@ -266,8 +318,16 @@ func (s *RuntimeServiceAdapter) CommitConfig(ctx context.Context, desired domain
 func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comment, operationID string) (domain.ConfigVersion, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
+	if s.routing != nil && s.Gate != nil {
+		defer s.Gate.CompleteGatePreparation()
+	}
 	if s.Config == nil || (s.Apply == nil && s.ApplyGeneration == nil) {
 		return domain.ConfigVersion{}, errors.New("privileged activation unavailable")
+	}
+	if target, ok := s.Config.RollbackTarget(); ok {
+		if err := s.validateRoutingActivation(target); err != nil {
+			return s.Config.Version(), err
+		}
 	}
 	if operationID != "" {
 		s.mu.Lock()
@@ -285,7 +345,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 		}
 	}()
 	targetGeneration := s.Config.Version().Version + 1
-	if s.BeforeActivate != nil {
+	if s.BeforeActivate != nil || s.routing != nil || s.webActivation != nil {
 		if targetGeneration == 0 {
 			return s.Config.Version(), errors.New("policy generation exhausted")
 		}
@@ -293,12 +353,16 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 		if !ok {
 			return s.Config.Version(), errors.New("no previous configuration")
 		}
-		if err := s.BeforeActivate(ctx, target, targetGeneration); err != nil {
-			return s.Config.Version(), fmt.Errorf("inspection rollback preflight: %w", err)
+		if err := s.prepareConfig(ctx, target, targetGeneration, false); err != nil {
+			_, recoveryErr := s.recoverUnpublishedWeb()
+			return s.Config.Version(), errors.Join(fmt.Errorf("inspection rollback preflight: %w", err), recoveryErr)
 		}
 	}
 	version, err := s.Config.RollbackWithGeneration(ctx, author, comment, s.applyConfig)
 	if err != nil {
+		if handled, restoreErr := s.recoverUnpublishedWeb(); handled {
+			return version, errors.Join(err, restoreErr)
+		}
 		finalizeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		finalizeErr := s.finalizeConfig(finalizeCtx, s.Config.Running(), s.Config.Version().Version)
 		cancel()
@@ -306,7 +370,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 	}
 	var changed []domain.RuntimeSession
 	if s.Runtime != nil {
-		program, compileErr := compileRuntimeProgram(s.Config.Running(), version.Version)
+		program, compileErr := s.compileProgram(s.Config.Running(), version.Version)
 		if compileErr != nil {
 			restored, restoredChanged, restoreErr := s.restoreAfterActivationFailure(author, "restore after rollback compile failure")
 			if gateHeld {
@@ -314,7 +378,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 				gateHeld = false
 			}
 			if restoreErr == nil {
-				restoreErr = s.finishRestoredActivation(restored, false)
+				restoreErr = s.finishRestoredActivation(restored, domain.RequiresWebRuntime(s.Config.Running()))
 			}
 			if restoreErr == nil {
 				return restored, compileErr
@@ -333,7 +397,7 @@ func (s *RuntimeServiceAdapter) RollbackConfig(ctx context.Context, author, comm
 				gateHeld = false
 			}
 			if restoreErr == nil {
-				restoreErr = s.finishRestoredActivation(restored, false)
+				restoreErr = s.finishRestoredActivation(restored, domain.RequiresWebRuntime(s.Config.Running()))
 			}
 			if restoreErr == nil {
 				return restored, activateErr
@@ -377,20 +441,42 @@ func (s *RuntimeServiceAdapter) ListSessions(ctx context.Context, query domain.S
 	if s.Runtime == nil {
 		return domain.SessionPage{}, errors.New("runtime unavailable")
 	}
-	filter := session.SessionFilter{SourceIP: query.SourceIP, DestinationIP: query.DestinationIP, Protocol: query.Protocol, SourceZone: query.SourceZone, DestinationZone: query.DestinationZone, State: query.State, Decision: query.Decision, TupleView: query.TupleView}
+	if query.ConnectionType != "" && !query.ConnectionType.Valid() {
+		return domain.SessionPage{}, errors.New("invalid connection_type")
+	}
+	filter := session.SessionFilter{SourceIP: query.SourceIP, DestinationIP: query.DestinationIP, Protocol: query.Protocol, SourceZone: query.SourceZone, DestinationZone: query.DestinationZone, State: query.State, Decision: query.Decision, TupleView: query.TupleView, ConnectionType: query.ConnectionType}
 	page := session.Page{Number: query.Page, Size: query.PageSize}
-	result := s.Runtime.Store.Query(filter, page)
-	// Refresh only a bounded prefix of the returned page. Broad dashboard
-	// reads may include many loopback flows; their total must not suppress
-	// counter refresh for visible forwarded sessions.
-	if s.Runtime.Source != nil && len(result.Items) > 0 {
-		s.Runtime.RefreshPageCounters(ctx, result.Items)
-		result = s.Runtime.Store.Query(filter, page)
+	filter.ExcludeProxyUpstream = true
+	if query.View != "" {
+		var interfaces []domain.Interface
+		if s.Config != nil {
+			interfaces = s.Config.Running().Interfaces
+		}
+		var err error
+		filter, err = session.MonitorFilter(filter, interfaces, query.GroupID)
+		if err != nil {
+			return domain.SessionPage{}, err
+		}
 	}
+	var result domain.SessionPage
+	switch query.View {
+	case "counts":
+		return s.Runtime.Store.MonitorCounts(filter, s.Runtime.CurrentGeneration()), nil
+	case "groups":
+		result = s.Runtime.Store.QueryGroups(filter, page)
+	case "", "flows":
+		rows := s.Runtime.Store.Query(filter, page)
+		result = domain.SessionPage{View: query.View, Items: rows.Items, Page: rows.Page, PageSize: rows.PageSize, Total: rows.Total, HasMore: rows.HasMore, StoreRevision: rows.StoreRevision, SnapshotTime: rows.SnapshotTime}
+	default:
+		return domain.SessionPage{}, errors.New("invalid session view")
+	}
+	s.Runtime.schedulePageCounters(result.Items)
+	verify := s.cacheVerifier()
 	for i := range result.Items {
-		result.Items[i] = s.withKernelCacheVerification(result.Items[i])
+		result.Items[i] = verify(result.Items[i])
 	}
-	return domain.SessionPage{Items: result.Items, Page: result.Page, PageSize: result.PageSize, Total: result.Total, HasMore: result.HasMore, StoreRevision: result.StoreRevision, SnapshotTime: result.SnapshotTime}, nil
+	s.Gate.enrichApplicationProtocols(result.Items)
+	return result, nil
 }
 func (s *RuntimeServiceAdapter) GetSession(ctx context.Context, id string) (domain.RuntimeSession, error) {
 	if s.Runtime == nil {
@@ -400,9 +486,7 @@ func (s *RuntimeServiceAdapter) GetSession(ctx context.Context, id string) (doma
 	if !ok {
 		return domain.RuntimeSession{}, session.ErrSessionMissing
 	}
-	refreshCtx, cancel := context.WithTimeout(ctx, queryCounterRefreshTimeout)
-	s.Runtime.RefreshSessionCounters(refreshCtx, value)
-	cancel()
+	s.Runtime.waitForCounters(ctx, value)
 	value, ok = s.Runtime.Store.Get(id)
 	if !ok {
 		return domain.RuntimeSession{}, session.ErrSessionMissing
@@ -411,6 +495,9 @@ func (s *RuntimeServiceAdapter) GetSession(ctx context.Context, id string) (doma
 	if s.Gate != nil {
 		value.RequestGate = s.Gate.RequestEvidenceForSession(id, 32)
 	}
+	items := []domain.RuntimeSession{value}
+	s.Gate.enrichApplicationProtocols(items)
+	value = items[0]
 	return value, nil
 }
 
@@ -419,46 +506,54 @@ func (s *RuntimeServiceAdapter) GetSession(ctx context.Context, id string) (doma
 // scoped ALLOW that can actually install that mark. This is metadata about
 // mark provenance, not proof that any particular packet used the cache rule.
 func (s *RuntimeServiceAdapter) withKernelCacheVerification(value domain.RuntimeSession) domain.RuntimeSession {
-	value.KernelCacheVerified = false
-	if s.CacheOptions == nil || s.Runtime == nil || value.KernelMark == 0 ||
-		value.CacheState != domain.CacheCached || value.Decision != domain.DecisionAllow ||
-		value.EffectiveDecision != domain.DecisionAllow || value.Revoked {
-		return value
-	}
-	options, appliedGeneration := s.CacheOptions()
-	program := s.Runtime.CurrentProgram()
-	if !options.CacheEnabled || options.Epoch == 0 || appliedGeneration == 0 ||
-		appliedGeneration != program.Generation || value.PolicyGeneration != appliedGeneration {
-		return value
-	}
-	src, srcOK := options.ZoneSlots[value.SourceZone]
-	dst, dstOK := options.ZoneSlots[value.DestinationZone]
-	if !srcOK || !dstOK {
-		return value
-	}
-	for _, rule := range program.Rules {
-		if rule.ID != value.MatchedPolicyID || !rule.Enabled || rule.Action != domain.DecisionAllow ||
-			len(rule.SourceZones) != 1 || len(rule.DestinationZones) != 1 {
-			continue
-		}
-		if _, ok := rule.SourceZones[strings.ToLower(value.SourceZone)]; !ok {
-			continue
-		}
-		if _, ok := rule.DestinationZones[strings.ToLower(value.DestinationZone)]; !ok {
-			continue
-		}
-		value.KernelCacheVerified = dataplane.CacheHit(value.KernelMark,
-			dataplane.CacheMark{Epoch: options.Epoch, SourceZoneSlot: src, DestinationZoneSlot: dst}, true)
-		break
-	}
-	return value
+	return s.cacheVerifier()(value)
 }
+
+func (s *RuntimeServiceAdapter) cacheVerifier() func(domain.RuntimeSession) domain.RuntimeSession {
+	var options dataplane.M2CompileOptions
+	var generation uint64
+	eligible := make(map[string]connectivity.Rule)
+	if s.Runtime != nil && s.CacheOptions != nil {
+		options, generation = s.CacheOptions()
+		s.Runtime.mu.RLock()
+		if generation == s.Runtime.generation {
+			for _, rule := range s.Runtime.program.Rules {
+				if rule.Enabled && rule.Action == domain.DecisionAllow && len(rule.SourceZones) == 1 && len(rule.DestinationZones) == 1 {
+					eligible[rule.ID] = rule
+				}
+			}
+		}
+		s.Runtime.mu.RUnlock()
+	}
+	return func(value domain.RuntimeSession) domain.RuntimeSession {
+		value.KernelCacheVerified = false
+		if !options.CacheEnabled || options.Epoch == 0 || generation == 0 ||
+			value.PolicyGeneration != generation || s.Runtime.CurrentGeneration() != generation ||
+			value.CacheState != domain.CacheCached || value.KernelMark == 0 ||
+			value.Decision != domain.DecisionAllow || value.EffectiveDecision != domain.DecisionAllow || value.Revoked {
+			return value
+		}
+		rule, ok := eligible[value.MatchedPolicyID]
+		if !ok {
+			return value
+		}
+		_, sourceMatches := rule.SourceZones[strings.ToLower(value.SourceZone)]
+		_, destinationMatches := rule.DestinationZones[strings.ToLower(value.DestinationZone)]
+		src, srcOK := options.ZoneSlots[value.SourceZone]
+		dst, dstOK := options.ZoneSlots[value.DestinationZone]
+		value.KernelCacheVerified = sourceMatches && destinationMatches && srcOK && dstOK &&
+			dataplane.CacheHit(value.KernelMark, dataplane.CacheMark{Epoch: options.Epoch, SourceZoneSlot: src, DestinationZoneSlot: dst}, true)
+		return value
+	}
+}
+
 func (s *RuntimeServiceAdapter) SessionStats(context.Context) (domain.RuntimeStats, error) {
 	if s.Runtime == nil {
 		return domain.RuntimeStats{}, errors.New("runtime unavailable")
 	}
 	v := s.Runtime.Stats()
-	return domain.RuntimeStats{ActiveSessions: v.Active, Created: v.Created, Closed: v.Closed, Invalidated: v.Invalidated, TrackingDrops: v.TrackingDrops, CapacityDrops: v.CapacityDrops, EventDrops: v.EventDrops, Resyncs: v.Resyncs, DumpIncomplete: v.DumpIncomplete, LastDumpBytes: v.LastDumpBytes, LastDumpMillis: v.LastDumpMillis, GetChecks: v.GetChecks, GetUnavailable: v.GetUnavailable, ExpiryBacklog: v.ExpiryBacklog, ExpiryOldestSeconds: v.ExpiryOldestSeconds}, nil
+	dashboard := s.dashboardCounts()
+	return domain.RuntimeStats{Dashboard: dashboard, M2: s.Runtime.m2Stats(), ActiveSessions: dashboard.Active, Created: v.Created, Closed: v.Closed, Invalidated: v.Invalidated, TrackingDrops: v.TrackingDrops, CapacityDrops: v.CapacityDrops, EventDrops: v.EventDrops, Resyncs: v.Resyncs, DumpIncomplete: v.DumpIncomplete, LastDumpBytes: v.LastDumpBytes, LastDumpMillis: v.LastDumpMillis, GetChecks: v.GetChecks, GetUnavailable: v.GetUnavailable, ExpiryBacklog: v.ExpiryBacklog, ExpiryOldestSeconds: v.ExpiryOldestSeconds}, nil
 }
 func (s *RuntimeServiceAdapter) RuntimeHealth(context.Context) (domain.RuntimeHealth, error) {
 	if s.Runtime == nil {
@@ -475,7 +570,9 @@ func (s *RuntimeServiceAdapter) RevokeSession(ctx context.Context, id, reason st
 	if s.Runtime == nil {
 		return errors.New("runtime unavailable")
 	}
-	return s.Runtime.RevokeContext(ctx, id, reason)
+	// Preserve the IPC operation name for compatibility; management DELETE
+	// ends the kernel state as well as revoking the forwarding decision.
+	return s.Runtime.TerminateContext(ctx, id, reason)
 }
 func (s *RuntimeServiceAdapter) AddTemporaryBlock(ctx context.Context, block domain.TemporaryBlock) error {
 	if s.Runtime == nil {

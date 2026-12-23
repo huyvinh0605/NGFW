@@ -73,9 +73,11 @@ func NormalizeGateHTTPRequest(request *http.Request, body []byte, limits domain.
 	if headerBytes > limits.MaxHeaderBytes || headerCount > limits.MaxHeaderCount {
 		return GateHTTPRequest{}, ErrGateHeadersTooLarge
 	}
+	bodyCopy := make([]byte, len(body))
+	copy(bodyCopy, body)
 	return GateHTTPRequest{
 		Method: request.Method, Host: request.Host, Path: request.URL.EscapedPath(),
-		RawQuery: request.URL.RawQuery, Headers: request.Header.Clone(), Body: append([]byte(nil), body...),
+		RawQuery: request.URL.RawQuery, Headers: request.Header.Clone(), Body: bodyCopy,
 		HTTPVersion: request.Proto, ContentType: request.Header.Get("Content-Type"),
 		ContentEncoding: strings.TrimSpace(strings.ToLower(request.Header.Get("Content-Encoding"))), HeaderBytes: headerBytes,
 	}, nil

@@ -34,6 +34,7 @@ func effectivePolicyKey(c *domain.Config, policy domain.SecurityPolicy) (string,
 		Enabled              bool     `json:"enabled"`
 		SourceZones          []string `json:"source_zones"`
 		DestinationZones     []string `json:"destination_zones"`
+		SourcePort           string   `json:"source_port,omitempty"`
 		SourceAddresses      []string `json:"source_addresses"`
 		DestinationAddresses []string `json:"destination_addresses"`
 		Services             []string `json:"services"`
@@ -49,6 +50,7 @@ func effectivePolicyKey(c *domain.Config, policy domain.SecurityPolicy) (string,
 		Enabled:              policy.Enabled,
 		SourceZones:          canonicalStrings(policy.SourceZones),
 		DestinationZones:     canonicalStrings(policy.DestinationZones),
+		SourcePort:           policy.SourcePort,
 		SourceAddresses:      canonicalAddresses(policy.SourceAddresses),
 		DestinationAddresses: canonicalAddresses(policy.DestinationAddresses),
 		Services:             services,

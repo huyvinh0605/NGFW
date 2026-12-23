@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,16 +12,31 @@ import (
 )
 
 type RulesetBundle struct {
-	RuntimeSchema     string   `json:"runtime_schema"`
-	InspectionSchema  string   `json:"inspection_schema"`
-	PolicyTransaction string   `json:"policy_transaction"`
-	ExpectedObjects   []string `json:"expected_objects"`
-	ProxySchema       string   `json:"proxy_schema,omitempty"`
+	RuntimeSchema     string                     `json:"runtime_schema"`
+	InspectionSchema  string                     `json:"inspection_schema"`
+	PolicyTransaction string                     `json:"policy_transaction"`
+	ExpectedObjects   []string                   `json:"expected_objects"`
+	ProxySchema       string                     `json:"proxy_schema,omitempty"`
+	AdmissionPlan     *AdmissionPlan             `json:"admission_plan,omitempty"`
+	ComposedAdmission *ComposedAdmissionArtifact `json:"composed_admission,omitempty"`
 }
 
 func (n *NftRunner) ApplyBundle(ctx context.Context, bundle RulesetBundle) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if bundle.ComposedAdmission != nil && bundle.AdmissionPlan != nil {
+		return errors.New("ambiguous admission bundle")
+	}
+	var admissionScript string
+	var err error
+	if bundle.ComposedAdmission != nil {
+		admissionScript, err = n.composedTransactionLocked(ctx, bundle.ComposedAdmission)
+	} else {
+		admissionScript, err = n.admissionTransactionLocked(ctx, bundle.AdmissionPlan)
+	}
+	if err != nil {
+		return err
+	}
 	runtimeCreated, policyCreated, inspectionCreated, proxyCreated := false, false, false, false
 	cleanup := func(cause error) error {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -54,7 +70,6 @@ func (n *NftRunner) ApplyBundle(ctx context.Context, bundle RulesetBundle) error
 			runtimeCreated = true
 		}
 	}
-	var err error
 	if policyCreated, err = n.ensureTableNamed(ctx, "ngfw"); err != nil {
 		return cleanup(err)
 	}
@@ -78,10 +93,14 @@ func (n *NftRunner) ApplyBundle(ctx context.Context, bundle RulesetBundle) error
 		// Schema-1 compensation must withdraw newer M4 hooks too.
 		bundle.PolicyTransaction += "\ndelete table inet ngfw_proxy\n" + ProxySchemaScript() + renderM4RuntimeGuards(domain.Config{}, false)
 	}
-	if out, err := n.runInput(ctx, bundle.PolicyTransaction, "-c", "-f", "-"); err != nil {
+	transaction := bundle.PolicyTransaction
+	if admissionScript != "" {
+		transaction += "\n" + admissionScript
+	}
+	if out, err := n.runInput(ctx, transaction, "-c", "-f", "-"); err != nil {
 		return cleanup(fmt.Errorf("nft M3 transaction validation failed: %w: %s", err, strings.TrimSpace(string(out))))
 	}
-	if out, err := n.runInput(ctx, bundle.PolicyTransaction, "-f", "-"); err != nil {
+	if out, err := n.runInput(ctx, transaction, "-f", "-"); err != nil {
 		return cleanup(fmt.Errorf("nft M3 transaction apply failed: %w: %s", err, strings.TrimSpace(string(out))))
 	}
 	if bundle.ProxySchema != "" {
@@ -93,6 +112,14 @@ func (n *NftRunner) ApplyBundle(ctx context.Context, bundle RulesetBundle) error
 	} else {
 		n.m4StaticState = ""
 	}
+	if bundle.ComposedAdmission != nil {
+		err = n.recordComposedReadbackLocked(ctx, bundle.ComposedAdmission)
+	} else {
+		err = n.recordAdmissionReadbackLocked(ctx, bundle.AdmissionPlan)
+	}
+	if err != nil {
+		return err
+	}
 	if err := n.verifyBundleLocked(ctx, bundle); err != nil {
 		// Once the policy transaction was accepted, deleting only newly-created
 		// schemas cannot restore a pre-existing policy table. The controller owns
@@ -100,13 +127,27 @@ func (n *NftRunner) ApplyBundle(ctx context.Context, bundle RulesetBundle) error
 		// verification error for that rollback path.
 		return err
 	}
-	n.lastRuleset = bundle.PolicyTransaction
+	n.lastRuleset = transaction
 	return nil
 }
 
 func (n *NftRunner) VerifyBundle(ctx context.Context, bundle RulesetBundle) error {
+	if bundle.ComposedAdmission != nil {
+		n.mu.RLock()
+		defer n.mu.RUnlock()
+		if bundle.AdmissionPlan != nil {
+			return errors.New("ambiguous admission bundle")
+		}
+		if err := n.verifyComposedLocked(ctx, bundle.ComposedAdmission); err != nil {
+			return err
+		}
+		return n.verifyBundleLocked(ctx, bundle)
+	}
 	n.mu.RLock()
 	defer n.mu.RUnlock()
+	if bundle.AdmissionPlan != nil && n.admissionReservation == nil {
+		return domain.ErrProtectionUnsupported
+	}
 	return n.verifyBundleLocked(ctx, bundle)
 }
 
@@ -125,6 +166,9 @@ func (n *NftRunner) verifyBundleLocked(ctx context.Context, bundle RulesetBundle
 		}
 	}
 	for _, object := range [][]string{{"chain", "inet", "ngfw", "forward"}, {"set", "inet", "ngfw_runtime", "source_blocks"}, {"set", "inet", "ngfw_runtime", "revoked_ctids"}, {"chain", "inet", "ngfw_inspection", "guard"}, {"chain", "inet", "ngfw_inspection", "inspect"}, {"map", "inet", "ngfw_inspection", "app_denied_v4"}, {"set", "inet", "ngfw_inspection", "ips_ready"}} {
+		if !slices.Contains(objects, object[1]+"/"+object[2]) {
+			continue
+		}
 		out, err := n.run(ctx, append([]string{"list"}, object...)...)
 		if err != nil {
 			return fmt.Errorf("verify nft %s %s/%s/%s: %w: %s", object[0], object[1], object[2], object[3], err, strings.TrimSpace(string(out)))
@@ -139,5 +183,8 @@ func (n *NftRunner) verifyBundleLocked(ctx context.Context, bundle RulesetBundle
 			return errors.New("M4 nft selector/guard state differs from verified activation")
 		}
 	}
-	return nil
+	if bundle.ComposedAdmission != nil {
+		return n.verifyComposedLocked(ctx, bundle.ComposedAdmission)
+	}
+	return n.verifyAdmissionLocked(ctx, bundle.AdmissionPlan)
 }

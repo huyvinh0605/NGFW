@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kltngfw/ngfw/internal/inspection/gatemetrics"
 	"io"
 	"net"
 	"path/filepath"
@@ -171,6 +172,7 @@ func (client *Client) QueueDepth(ctx context.Context) (int, error) {
 }
 
 func (client *Client) exchange(ctx context.Context, command map[string]any, initial bool) (json.RawMessage, error) {
+	gatemetrics.ControlCommand()
 	if client == nil || ctx == nil {
 		return nil, ErrUnavailable
 	}

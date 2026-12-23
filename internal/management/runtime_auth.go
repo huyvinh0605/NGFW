@@ -13,7 +13,13 @@ import (
 // higher when authentication is configured. Health and legacy config reads
 // retain their existing public contract; no-auth embedded test APIs still work.
 func runtimeReadPath(path string) bool {
-	for _, prefix := range []string{"/api/v1/inspection", "/api/v1/security/events", "/api/v1/sessions", "/api/v1/events"} {
+	if path == "/api/v1/dashboard" {
+		return true
+	}
+	if path == "/api/v1/protection" || strings.HasPrefix(path, "/api/v1/protection/") {
+		return true
+	}
+	for _, prefix := range []string{"/api/v1/inspection", "/api/v1/security/events", "/api/v1/sessions", "/api/v1/events", "/api/v1/network-services"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true
 		}

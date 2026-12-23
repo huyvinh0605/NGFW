@@ -13,10 +13,15 @@ import (
 // NftRunner is a privileged Linux adapter. It checks the complete ruleset,
 // applies it as one nft transaction, and reads the managed table back.
 type NftRunner struct {
-	Binary        string
-	mu            sync.RWMutex
-	lastRuleset   string
-	m4StaticState string
+	Binary                        string
+	mu                            sync.RWMutex
+	lastRuleset                   string
+	m4StaticState                 string
+	admissionReservation          *AdmissionReservation
+	composedAdmissionRegistration *ComposedAdmissionRegistration
+	composedRecoveryIdentity      string
+	admissionStaticState          string
+	admissionContinuityPath       string
 }
 
 func NewNftRunner(binary string) *NftRunner {

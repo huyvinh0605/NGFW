@@ -14,7 +14,9 @@ import (
 	"github.com/kltngfw/ngfw/internal/config"
 	"github.com/kltngfw/ngfw/internal/domain"
 	"github.com/kltngfw/ngfw/internal/engineipc"
+	"github.com/kltngfw/ngfw/internal/hostmetrics"
 	"github.com/kltngfw/ngfw/internal/management"
+	"github.com/kltngfw/ngfw/internal/runtimemetrics"
 )
 
 func main() {
@@ -65,9 +67,19 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	stopMetrics, metricsErr := runtimemetrics.Start(ctx, os.Getenv("NGFW_RUNTIME_METRICS_PATH"), func(err error) {
+		logger.Warn("runtime metrics export failed", "error", err)
+	})
+	if metricsErr != nil {
+		logger.Error("runtime metrics configuration failed", "error", metricsErr)
+		os.Exit(1)
+	}
+	defer stopMetrics()
 	// The API has no local session engine or enforcement object. All runtime
 	// state and privileged mutations are served by ngfw-engine over IPC.
 	api := management.NewRuntimeAPI(engineClient, manager, os.Getenv("NGFW_API_TOKEN"), logger)
+	go api.MonitorRoutes(ctx)
+	api.Telemetry = hostmetrics.Start(ctx)
 	if username, password := os.Getenv("NGFW_ADMIN_USER"), os.Getenv("NGFW_ADMIN_PASSWORD"); username != "" && password != "" {
 		users := auth.NewStore(0)
 		if addErr := users.AddUser("admin", username, password, auth.RoleAdmin); addErr != nil {

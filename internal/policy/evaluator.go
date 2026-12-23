@@ -67,6 +67,9 @@ func matches(p domain.SecurityPolicy, c *domain.SecurityContext) bool {
 	if len(p.DestinationZones) > 0 && !containsFold(p.DestinationZones, c.Network.DstZone) {
 		return false
 	}
+	if !domain.MatchSource(p.SourcePort, c.Network.SrcPort) {
+		return false
+	}
 	if len(p.SourceAddresses) > 0 && !addressMatches(p.SourceAddresses, c.Network.SrcIP) {
 		return false
 	}

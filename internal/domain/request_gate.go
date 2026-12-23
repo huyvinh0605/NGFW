@@ -70,6 +70,7 @@ type ProxyConnectionOpen struct {
 }
 
 type ProxyConnectionDecision struct {
+	InboundTLSBinding
 	DecisionID       string        `json:"decision_id"`
 	ConfigGeneration uint64        `json:"config_generation"`
 	SessionID        string        `json:"session_id,omitempty"`
@@ -211,6 +212,8 @@ type RequestGateEvidence struct {
 	EventID         string                  `json:"event_id"`
 	Sequence        uint64                  `json:"sequence"`
 	ObservedAt      time.Time               `json:"observed_at"`
+	ExpiresAt       time.Time               `json:"expires_at"`
+	Connection      *RequestGateConnection  `json:"connection,omitempty"`
 	Context         RequestContext          `json:"context"`
 	PathTruncated   bool                    `json:"path_truncated"`
 	Inspection      RequestInspectionResult `json:"inspection"`
@@ -218,11 +221,29 @@ type RequestGateEvidence struct {
 	AlertsTruncated bool                    `json:"alerts_truncated"`
 	Decision        RequestDecision         `json:"decision"`
 	Forward         *RequestForwardResult   `json:"forward,omitempty"`
+	Web             *WebRequestEvidence     `json:"web,omitempty"`
+}
+
+// RequestGateConnection snapshots the connection authorized by the engine.
+// Worker PCAP tuples are synthetic and must never be used as client identity.
+// Keeping this small snapshot makes an alert readable after M2 retires a flow.
+type RequestGateConnection struct {
+	SourceIP        string        `json:"source_ip"`
+	SourcePort      int           `json:"source_port"`
+	DestinationIP   string        `json:"destination_ip"`
+	DestinationPort int           `json:"destination_port"`
+	Protocol        string        `json:"protocol"`
+	TLSAction       TLSGateAction `json:"tls_action"`
 }
 
 func (e RequestGateEvidence) Clone() RequestGateEvidence {
+	e.Web = e.Web.Clone()
 	e.Context = e.Context.Clone()
 	e.Inspection = e.Inspection.Clone()
+	if e.Connection != nil {
+		value := *e.Connection
+		e.Connection = &value
+	}
 	if e.Forward != nil {
 		value := *e.Forward
 		e.Forward = &value
@@ -237,6 +258,7 @@ type RequestGateEvidencePage struct {
 }
 
 type RequestGateHealth struct {
+	Backend            WebBackend        `json:"backend,omitempty"`
 	FailureCode        string            `json:"failure_code,omitempty"`
 	Enabled            bool              `json:"enabled"`
 	Status             string            `json:"status"`
@@ -246,6 +268,15 @@ type RequestGateHealth struct {
 	HTTPSListenerReady bool              `json:"https_listener_ready"`
 	CALoaded           bool              `json:"ca_loaded"`
 	WorkersReady       int               `json:"workers_ready"`
+	WorkersIdle        int               `json:"workers_idle,omitempty"`
+	WorkersBusy        int               `json:"workers_busy,omitempty"`
+	WorkersRecovering  int               `json:"workers_recovering,omitempty"`
+	HeldHTTPBytes      int               `json:"held_http_bytes,omitempty"`
+	PeakHeldHTTPBytes  int               `json:"peak_held_http_bytes,omitempty"`
+	PCAPBytes          int               `json:"pcap_bytes,omitempty"`
+	BuilderBytes       int               `json:"builder_bytes,omitempty"`
+	PeakPCAPBytes      int               `json:"peak_pcap_bytes,omitempty"`
+	PeakBuilderBytes   int               `json:"peak_builder_bytes,omitempty"`
 	WorkersTotal       int               `json:"workers_total"`
 	QueueDepth         int               `json:"queue_depth"`
 	ActiveConnections  int               `json:"active_connections"`
@@ -257,6 +288,8 @@ type RequestGateHealth struct {
 // RequestGateCapabilities distinguishes implemented request-gate code from
 // verified Linux interception. Supported alone is never a readiness signal.
 type RequestGateCapabilities struct {
+	Backend           WebBackend        `json:"backend,omitempty"`
+	Web               *WebCapabilities  `json:"web,omitempty"`
 	Supported         bool              `json:"supported"`
 	ProductionReady   bool              `json:"production_ready"`
 	HTTPVersions      []string          `json:"http_versions"`

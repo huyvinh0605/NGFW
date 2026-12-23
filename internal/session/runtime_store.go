@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	ErrRuntimeCapacity = errors.New("runtime session capacity reached")
-	ErrSessionMissing  = domain.ErrRuntimeSessionNotFound
-	ErrIdentityMissing = errors.New("conntrack identity is incomplete")
-	ErrAliasAmbiguous  = errors.New("tuple alias resolves to multiple sessions")
-	ErrStaleEvent      = errors.New("stale conntrack event")
-	ErrStaleDecision   = errors.New("stale policy decision")
+	ErrRuntimeCapacity  = errors.New("runtime session capacity reached")
+	ErrSessionMissing   = domain.ErrRuntimeSessionNotFound
+	ErrIdentityMissing  = errors.New("conntrack identity is incomplete")
+	ErrAliasAmbiguous   = errors.New("tuple alias resolves to multiple sessions")
+	ErrStaleEvent       = errors.New("stale conntrack event")
+	ErrStaleDecision    = errors.New("stale policy decision")
+	ErrTelemetryRetired = errors.New("terminal session telemetry retired")
 )
 
 type RuntimeLimits struct {
@@ -37,14 +38,17 @@ func DefaultRuntimeLimits() RuntimeLimits {
 }
 
 type SessionFilter struct {
-	SourceIP        string
-	DestinationIP   string
-	Protocol        uint8
-	SourceZone      string
-	DestinationZone string
-	State           domain.SessionState
-	Decision        domain.Decision
-	TupleView       string
+	monitor              *monitorFilter
+	ExcludeProxyUpstream bool
+	SourceIP             string
+	DestinationIP        string
+	Protocol             uint8
+	SourceZone           string
+	DestinationZone      string
+	State                domain.SessionState
+	Decision             domain.Decision
+	TupleView            string
+	ConnectionType       domain.ConnectionType
 }
 
 type Page struct {
@@ -85,17 +89,21 @@ type conntrackKey struct {
 }
 
 type RuntimeStore struct {
+	queryRevision       uint64
 	mu                  sync.RWMutex
-	byID                map[string]*domain.RuntimeSession
+	byID                map[string]*activeSession
 	byIdentity          map[domain.ConntrackIdentity]string
 	byConntrack         map[conntrackKey]string
-	byTuple             map[flow.Key]map[string]struct{}
+	byTuple             map[flow.Key]string
+	sharedTuples        map[flow.Key]map[string]struct{}
 	aliasesBySession    map[string][]flow.Key
 	identitiesBySession map[string][]domain.ConntrackIdentity
 	conntracksBySession map[string][]conntrackKey
 	closed              []domain.RuntimeSession
 	tombstones          []tombstone
 	expiryRetryAfter    map[string]time.Time
+	retiredTelemetry    map[conntrackKey]retiredTelemetry
+	inspectionTimers    inspectionSchedule
 	limits              RuntimeLimits
 	baseHistoryMax      int
 	baseHistoryTTL      time.Duration
@@ -123,7 +131,7 @@ func NewRuntimeStore(limits RuntimeLimits) *RuntimeStore {
 	if limits.MaxEventQueue <= 0 {
 		limits.MaxEventQueue = defaults.MaxEventQueue
 	}
-	return &RuntimeStore{byID: map[string]*domain.RuntimeSession{}, byIdentity: map[domain.ConntrackIdentity]string{}, byConntrack: map[conntrackKey]string{}, byTuple: map[flow.Key]map[string]struct{}{}, aliasesBySession: map[string][]flow.Key{}, identitiesBySession: map[string][]domain.ConntrackIdentity{}, conntracksBySession: map[string][]conntrackKey{}, expiryRetryAfter: map[string]time.Time{}, limits: limits, baseHistoryMax: limits.MaxClosed, baseHistoryTTL: limits.ClosedTTL}
+	return &RuntimeStore{byID: map[string]*activeSession{}, byIdentity: map[domain.ConntrackIdentity]string{}, byConntrack: map[conntrackKey]string{}, byTuple: map[flow.Key]string{}, sharedTuples: map[flow.Key]map[string]struct{}{}, aliasesBySession: map[string][]flow.Key{}, identitiesBySession: map[string][]domain.ConntrackIdentity{}, conntracksBySession: map[string][]conntrackKey{}, expiryRetryAfter: map[string]time.Time{}, limits: limits, baseHistoryMax: limits.MaxClosed, baseHistoryTTL: limits.ClosedTTL}
 }
 
 // HasActiveKernelKey reports whether an active session currently owns the
@@ -187,6 +195,23 @@ func (s *RuntimeStore) Apply(record conntrack.Record, now time.Time) (domain.Run
 // policy or inspection work. Merely seeing the same flow in a later dump does
 // not count as packet activity.
 func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (domain.RuntimeSession, bool, bool, error) {
+	value, created, change, err := s.applyObservation(record, now, true)
+	return value, created, change.Changed, err
+}
+
+type ObservationChange struct {
+	Changed           bool
+	Structural        bool
+	PolicyDestination bool
+}
+
+// ApplyObservation distinguishes policy/inspection inputs from accounting changes.
+// Accounting-only results carry the scalar fields needed for dispatch.
+func (s *RuntimeStore) ApplyObservation(record conntrack.Record, now time.Time) (domain.RuntimeSession, bool, ObservationChange, error) {
+	return s.applyObservation(record, now, false)
+}
+
+func (s *RuntimeStore) applyObservation(record conntrack.Record, now time.Time, full bool) (domain.RuntimeSession, bool, ObservationChange, error) {
 	// UPDATE messages can legitimately omit the original tuple when the
 	// kernel only reports counters/timeout changes. The identity still carries
 	// the canonical tuple when available; use it without erasing fields already
@@ -195,28 +220,29 @@ func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (do
 		record.OriginalTuple = record.Identity.Original
 	}
 	if !record.OriginalTuple.Valid() {
-		return domain.RuntimeSession{}, false, false, ErrIdentityMissing
+		return domain.RuntimeSession{}, false, ObservationChange{}, ErrIdentityMissing
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	identity := record.Identity
-	if identity.Original == (domain.Tuple{}) {
-		identity.Original = record.OriginalTuple
-	}
+	identity.Original = record.OriginalTuple
 	record.Identity = identity
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.telemetryRetiredLocked(identity) {
+		return domain.RuntimeSession{}, false, ObservationChange{}, ErrTelemetryRetired
+	}
 	if id := s.resolveIdentityLocked(identity); id != "" {
 		if existing := s.byID[id]; existing != nil {
 			s.rememberIdentityLocked(id, identity)
-			value, changed := s.mergeLocked(existing, record, now)
-			return value, false, changed, nil
+			change := s.mergeLocked(existing, record, now)
+			return observationView(existing, full || change.Structural), false, change, nil
 		}
 	}
 	for _, tombstone := range s.tombstones {
 		if tombstoneIdentityMatches(tombstone.Identity, identity) {
-			return domain.RuntimeSession{}, false, false, ErrStaleEvent
+			return domain.RuntimeSession{}, false, ObservationChange{}, ErrStaleEvent
 		}
 	}
 	key := flow.Key{Scope: flow.Scope{NetworkNamespace: identity.NetworkNS, ConntrackZone: identity.Zone}, Tuple: record.OriginalTuple}
@@ -227,15 +253,15 @@ func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (do
 			if (identity.ID == 0 || existing.Identity.ID == 0 || identity.ID == existing.Identity.ID) &&
 				(identity.KernelStart == 0 || existing.Identity.KernelStart == 0 || identity.KernelStart == existing.Identity.KernelStart) {
 				s.rememberIdentityLocked(id, identity)
-				value, changed := s.mergeLocked(existing, record, now)
-				return value, false, changed, nil
+				change := s.mergeLocked(existing, record, now)
+				return observationView(existing, full || change.Structural), false, change, nil
 			}
 		}
 	}
 	if len(s.byID) >= s.limits.MaxSessions {
 		s.stats.TrackingDrops++
 		s.stats.CapacityDrops++
-		return domain.RuntimeSession{}, false, false, ErrRuntimeCapacity
+		return domain.RuntimeSession{}, false, ObservationChange{}, ErrRuntimeCapacity
 	}
 	id := sessionID(identity)
 	if _, exists := s.byID[id]; exists { // partial identity collision; never overwrite.
@@ -247,12 +273,15 @@ func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (do
 		created = now
 	}
 	state := stateFor(record)
-	sess := &domain.RuntimeSession{SessionID: id, Identity: identity, OriginalTuple: record.OriginalTuple, IPFamily: record.OriginalTuple.Family, Protocol: record.OriginalTuple.Protocol, State: state, CreatedAt: created, LastSeen: now, LastObservedAt: now, CacheState: domain.CacheNotEvaluated, Revision: 1, Quality: domain.SessionQuality{TrackingStatus: domain.TrackingComplete, IdentityConfidence: domain.IdentityComplete}}
+	sess := &activeSession{SessionID: id, Identity: identity, IPFamily: record.OriginalTuple.Family, Protocol: record.OriginalTuple.Protocol, State: state, CreatedAt: created, LastSeen: now, LastObservedAt: now, CacheState: domain.CacheNotEvaluated, Revision: 1, Quality: domain.SessionQuality{TrackingStatus: domain.TrackingComplete, IdentityConfidence: domain.IdentityComplete}}
+	sampleAt := observationTime(record, now)
 	originalCounters, replyCounters := counterPresence(record.Presence)
 	if originalCounters {
+		sess.Quality.CountersOriginalObservedAt = &sampleAt
 		sess.PacketsOriginal, sess.BytesOriginal = record.PacketsOriginal, record.BytesOriginal
 	}
 	if replyCounters {
+		sess.Quality.CountersReplyObservedAt = &sampleAt
 		sess.PacketsReply, sess.BytesReply = record.PacketsReply, record.BytesReply
 	}
 	if !createdFromKernel {
@@ -289,13 +318,8 @@ func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (do
 		v := *record.ReplyTuple
 		sess.ReplyTuple = &v
 	}
-	sess.NAT = makeNAT(record.OriginalTuple, sess.ReplyTuple)
-	if sess.NAT.TranslatedTuple != nil {
-		translated := *sess.NAT.TranslatedTuple
-		sess.TranslatedTuple = &translated
-	}
 	if record.Presence.Timeout {
-		expiry := now.Add(record.Timeout)
+		expiry := sampleAt.Add(record.Timeout)
 		sess.ExpiresAt = &expiry
 	}
 	if record.Presence.Mark {
@@ -305,13 +329,15 @@ func (s *RuntimeStore) ApplyObserved(record conntrack.Record, now time.Time) (do
 			sess.KernelCacheVerified = false
 		}
 	}
+	sess.ProxyUpstream = record.ProxyUpstream
 	s.byID[id] = sess
 	s.rememberIdentityLocked(id, identity)
 	s.indexLocked(sess)
 	s.stats.Created++
 	s.stats.Active = uint64(len(s.byID))
 	s.revision++
-	return sess.Clone(), true, true, nil
+	s.queryRevision++
+	return materializeSession(sess), true, ObservationChange{Changed: true, Structural: true}, nil
 }
 
 func tombstoneIdentityMatches(previous, current domain.ConntrackIdentity) bool {
@@ -327,14 +353,21 @@ func tombstoneIdentityMatches(previous, current domain.ConntrackIdentity) bool {
 	return previous.KernelStart == 0 || current.KernelStart == 0 || previous.KernelStart == current.KernelStart
 }
 
+// IsClosingTCPState reports the kernel states represented as CLOSING in Sessions.
+func IsClosingTCPState(state string) bool {
+	switch strings.ToUpper(state) {
+	case "FIN_WAIT", "CLOSE_WAIT", "LAST_ACK", "TIME_WAIT", "CLOSE":
+		return true
+	default:
+		return false
+	}
+}
+
 func stateFor(r conntrack.Record) domain.SessionState {
-	if strings.EqualFold(r.TCPState, "ESTABLISHED") || strings.EqualFold(r.TCPState, "FIN_WAIT") || strings.EqualFold(r.TCPState, "CLOSE_WAIT") || strings.EqualFold(r.TCPState, "LAST_ACK") || strings.EqualFold(r.TCPState, "TIME_WAIT") || strings.EqualFold(r.TCPState, "CLOSE") {
-		if strings.EqualFold(r.TCPState, "ESTABLISHED") {
-			return domain.SessionEstablished
-		}
+	if IsClosingTCPState(r.TCPState) {
 		return domain.SessionClosing
 	}
-	if r.SeenReply {
+	if strings.EqualFold(r.TCPState, "ESTABLISHED") || r.SeenReply {
 		return domain.SessionEstablished
 	}
 	return domain.SessionNew
@@ -361,8 +394,16 @@ func makeNAT(original domain.Tuple, reply *domain.Tuple) domain.NATInfo {
 	return n
 }
 
-func (s *RuntimeStore) mergeLocked(existing *domain.RuntimeSession, r conntrack.Record, now time.Time) (domain.RuntimeSession, bool) {
-	changed := false
+func observationTime(r conntrack.Record, fallback time.Time) time.Time {
+	if r.ObservedAt.IsZero() {
+		return fallback
+	}
+	return r.ObservedAt.UTC()
+}
+
+func (s *RuntimeStore) mergeLocked(existing *activeSession, r conntrack.Record, now time.Time) ObservationChange {
+	changed, policyDestination := false, false
+	sampleAt := observationTime(r, now)
 	oldMissing := len(existing.Quality.MissingFields)
 	oldTracking := existing.Quality.TrackingStatus
 	oldConfidence := existing.Quality.IdentityConfidence
@@ -380,17 +421,18 @@ func (s *RuntimeStore) mergeLocked(existing *domain.RuntimeSession, r conntrack.
 		}
 		changed = true
 	}
+	if changed {
+		s.syncInspectionScheduleLocked(existing, now)
+	}
 	if r.Presence.ReplyTuple && r.ReplyTuple != nil {
 		v := *r.ReplyTuple
 		if existing.ReplyTuple == nil || *existing.ReplyTuple != v {
-			existing.ReplyTuple = &v
-			existing.NAT = makeNAT(existing.OriginalTuple, r.ReplyTuple)
-			if existing.NAT.TranslatedTuple != nil {
-				translated := *existing.NAT.TranslatedTuple
-				existing.TranslatedTuple = &translated
+			if existing.ReplyTuple == nil {
+				policyDestination = v.SrcIP != existing.Identity.Original.DstIP || v.SrcPort != existing.Identity.Original.DstPort
 			} else {
-				existing.TranslatedTuple = nil
+				policyDestination = v.SrcIP != existing.ReplyTuple.SrcIP || v.SrcPort != existing.ReplyTuple.SrcPort
 			}
+			existing.ReplyTuple = &v
 			s.reindexLocked(existing)
 			changed = true
 		}
@@ -398,48 +440,60 @@ func (s *RuntimeStore) mergeLocked(existing *domain.RuntimeSession, r conntrack.
 			existing.Quality.MissingFields = removeMissing(existing.Quality.MissingFields, "reply_tuple")
 		}
 	}
+	structural := changed
 	originalCounters, replyCounters := counterPresence(r.Presence)
-	if originalCounters {
+	if originalCounters && (existing.Quality.CountersOriginalObservedAt == nil || !sampleAt.Before(*existing.Quality.CountersOriginalObservedAt)) && r.PacketsOriginal >= existing.PacketsOriginal && r.BytesOriginal >= existing.BytesOriginal {
 		existing.Quality.MissingFields = removeMissing(existing.Quality.MissingFields, "counters_original")
-		if r.PacketsOriginal > existing.PacketsOriginal || r.BytesOriginal > existing.BytesOriginal {
+		existing.Quality.CountersOriginalObservedAt = &sampleAt
+		if r.PacketsOriginal != existing.PacketsOriginal || r.BytesOriginal != existing.BytesOriginal {
 			existing.LastSeen = now
 			changed = true
 		}
-		existing.PacketsOriginal = maxUint64(existing.PacketsOriginal, r.PacketsOriginal)
-		existing.BytesOriginal = maxUint64(existing.BytesOriginal, r.BytesOriginal)
+		existing.PacketsOriginal, existing.BytesOriginal = r.PacketsOriginal, r.BytesOriginal
 	}
-	if replyCounters {
+	if replyCounters && (existing.Quality.CountersReplyObservedAt == nil || !sampleAt.Before(*existing.Quality.CountersReplyObservedAt)) && r.PacketsReply >= existing.PacketsReply && r.BytesReply >= existing.BytesReply {
 		existing.Quality.MissingFields = removeMissing(existing.Quality.MissingFields, "counters_reply")
-		if r.PacketsReply > existing.PacketsReply || r.BytesReply > existing.BytesReply {
+		existing.Quality.CountersReplyObservedAt = &sampleAt
+		if r.PacketsReply != existing.PacketsReply || r.BytesReply != existing.BytesReply {
 			existing.LastSeen = now
 			changed = true
 		}
-		existing.PacketsReply = maxUint64(existing.PacketsReply, r.PacketsReply)
-		existing.BytesReply = maxUint64(existing.BytesReply, r.BytesReply)
+		existing.PacketsReply, existing.BytesReply = r.PacketsReply, r.BytesReply
 	}
 	if !hasMissing(existing.Quality.MissingFields, "counters_original") && !hasMissing(existing.Quality.MissingFields, "counters_reply") {
 		existing.Quality.MissingFields = removeMissing(existing.Quality.MissingFields, "counters")
 	}
 	if r.Presence.Timeout {
 		existing.Quality.MissingFields = removeMissing(existing.Quality.MissingFields, "timeout")
-		expiry := now.Add(r.Timeout)
+		expiry := sampleAt.Add(r.Timeout)
 		existing.ExpiresAt = &expiry
 	}
 	if r.TCPState != "" {
 		if state := stateFor(r); state != existing.State {
+			structural = true
 			existing.State = state
 			existing.LastSeen = now
 			changed = true
 		}
 	}
 	if r.SeenReply && existing.State == domain.SessionNew {
+		structural = true
 		existing.State = domain.SessionEstablished
 		existing.LastSeen = now
 		changed = true
 	}
 	existing.LastObservedAt = now
+	existing.ObservationVersion++
+	// Sparse netlink updates may omit labels; retain positive provenance for
+	// this conntrack incarnation, including its CLOSING state.
+	if r.ProxyUpstream && !existing.ProxyUpstream {
+		existing.ProxyUpstream = true
+		structural = true
+		changed = true
+	}
 	if r.Presence.Mark {
 		if existing.KernelMark != r.Mark {
+			structural = true
 			existing.KernelMark = r.Mark
 			existing.KernelEpoch = uint16(r.Mark >> 20)
 			existing.KernelCacheVerified = false
@@ -459,8 +513,11 @@ func (s *RuntimeStore) mergeLocked(existing *domain.RuntimeSession, r conntrack.
 	if changed {
 		existing.Revision++
 		s.revision++
+		if structural {
+			s.queryRevision++
+		}
 	}
-	return existing.Clone(), changed
+	return ObservationChange{Changed: changed, Structural: structural, PolicyDestination: policyDestination}
 }
 
 func removeMissing(values []string, target string) []string {
@@ -496,27 +553,38 @@ func maxUint64(a, b uint64) uint64 {
 	return a
 }
 
-func (s *RuntimeStore) indexLocked(v *domain.RuntimeSession) {
+func (s *RuntimeStore) indexLocked(v *activeSession) {
 	s.removeTupleIndexesLocked(v.SessionID)
 	scope := flow.Scope{NetworkNamespace: v.Identity.NetworkNS, ConntrackZone: v.Identity.Zone}
-	aliases := flow.Aliases(scope, v.OriginalTuple, v.ReplyTuple, v.TranslatedTuple)
+	aliases := flow.Aliases(scope, v.Identity.Original, v.ReplyTuple, translatedTuple(v.ReplyTuple))
 	if len(aliases) > s.limits.MaxAliases {
 		aliases = aliases[:s.limits.MaxAliases]
 		v.Quality.TrackingStatus = domain.TrackingPartial
 		v.Quality.Reason = "alias limit"
 	}
 	for _, alias := range aliases {
-		if s.byTuple[alias] == nil {
-			s.byTuple[alias] = map[string]struct{}{}
+		// Most aliases have just one owner. Allocate a set only on collision.
+		if owner, ok := s.byTuple[alias]; !ok {
+			s.byTuple[alias] = v.SessionID
+		} else if owner != v.SessionID {
+			if owner != "" {
+				s.sharedTuples[alias] = map[string]struct{}{owner: {}}
+				s.byTuple[alias] = ""
+			}
+			s.sharedTuples[alias][v.SessionID] = struct{}{}
 		}
-		s.byTuple[alias][v.SessionID] = struct{}{}
 	}
 	s.aliasesBySession[v.SessionID] = aliases
 }
 
-func (s *RuntimeStore) reindexLocked(v *domain.RuntimeSession) { s.indexLocked(v); s.revision++ }
+func (s *RuntimeStore) reindexLocked(v *activeSession) {
+	s.indexLocked(v)
+	s.revision++
+	s.queryRevision++
+}
 
 func (s *RuntimeStore) removeIndexesLocked(id string) {
+	s.inspectionTimers.remove(id)
 	delete(s.expiryRetryAfter, id)
 	s.removeTupleIndexesLocked(id)
 	for _, identity := range s.identitiesBySession[id] {
@@ -603,7 +671,7 @@ func (s *RuntimeStore) resolveIdentityLocked(identity domain.ConntrackIdentity) 
 	if key, ok := makeConntrackKey(identity); ok {
 		if id := s.byConntrack[key]; id != "" {
 			if current := s.byID[id]; current != nil {
-				if identity.Original.Valid() && current.OriginalTuple != identity.Original {
+				if identity.Original.Valid() && current.Identity.Original != identity.Original {
 					return ""
 				}
 				if identity.KernelStart != 0 && current.Identity.KernelStart != 0 && identity.KernelStart != current.Identity.KernelStart {
@@ -638,9 +706,15 @@ func (s *RuntimeStore) resolveIdentityLocked(identity domain.ConntrackIdentity) 
 
 func (s *RuntimeStore) removeTupleIndexesLocked(id string) {
 	for _, alias := range s.aliasesBySession[id] {
-		ids := s.byTuple[alias]
-		delete(ids, id)
-		if len(ids) == 0 {
+		if ids := s.sharedTuples[alias]; ids != nil {
+			delete(ids, id)
+			if len(ids) == 1 {
+				for remaining := range ids {
+					s.byTuple[alias] = remaining
+				}
+				delete(s.sharedTuples, alias)
+			}
+		} else if s.byTuple[alias] == id {
 			delete(s.byTuple, alias)
 		}
 	}
@@ -648,20 +722,14 @@ func (s *RuntimeStore) removeTupleIndexesLocked(id string) {
 }
 
 func (s *RuntimeStore) resolveTupleLocked(k flow.Key) (string, string) {
-	ids := s.byTuple[k]
-	if len(ids) == 0 {
+	id, ok := s.byTuple[k]
+	if !ok {
 		return "", "missing"
 	}
-	if len(ids) > s.limits.MaxAmbiguity {
+	if id == "" {
 		return "", "ambiguous"
 	}
-	if len(ids) != 1 {
-		return "", "ambiguous"
-	}
-	for id := range ids {
-		return id, "ok"
-	}
-	return "", "missing"
+	return id, "ok"
 }
 
 func (s *RuntimeStore) Resolve(tuple flow.Key) (domain.RuntimeSession, error) {
@@ -678,7 +746,7 @@ func (s *RuntimeStore) Resolve(tuple flow.Key) (domain.RuntimeSession, error) {
 	if v == nil {
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
-	return v.Clone(), nil
+	return materializeSession(v), nil
 }
 
 // ResolveIdentity uses existing scoped identity indexes instead of an alias
@@ -694,7 +762,7 @@ func (s *RuntimeStore) ResolveIdentity(identity domain.ConntrackIdentity) (domai
 	if value == nil || identity.ID != 0 && value.Identity.ID != identity.ID {
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
-	return value.Clone(), nil
+	return materializeSession(value), nil
 }
 
 func (s *RuntimeStore) Get(id string) (domain.RuntimeSession, bool) {
@@ -704,12 +772,21 @@ func (s *RuntimeStore) Get(id string) (domain.RuntimeSession, bool) {
 	if !ok {
 		return domain.RuntimeSession{}, false
 	}
-	return v.Clone(), true
+	return materializeSession(v), true
 }
 
 func (s *RuntimeStore) Close(identity domain.ConntrackIdentity, reason string, now time.Time) (domain.RuntimeSession, bool) {
+	return s.closeObserved(identity, reason, now, nil)
+}
+
+func (s *RuntimeStore) CloseFromDestroy(record conntrack.Record, now time.Time) (domain.RuntimeSession, bool) {
+	return s.closeObserved(domain.ConntrackIdentity(record.Identity), "conntrack destroy", now, &record)
+}
+
+func (s *RuntimeStore) closeObserved(identity domain.ConntrackIdentity, reason string, now time.Time, final *conntrack.Record) (domain.RuntimeSession, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.finishRetirementLocked(identity, now)
 	id := s.resolveIdentityLocked(identity)
 	if id == "" {
 		if identity.ID != 0 {
@@ -749,7 +826,7 @@ func (s *RuntimeStore) Close(identity domain.ConntrackIdentity, reason string, n
 	if identity.NetworkNS != "" && v.Identity.NetworkNS != "" && identity.NetworkNS != v.Identity.NetworkNS {
 		return domain.RuntimeSession{}, false
 	}
-	if identity.Original.Valid() && v.OriginalTuple != identity.Original {
+	if identity.Original.Valid() && v.Identity.Original != identity.Original {
 		return domain.RuntimeSession{}, false
 	}
 	if now.IsZero() {
@@ -757,25 +834,44 @@ func (s *RuntimeStore) Close(identity domain.ConntrackIdentity, reason string, n
 	} else {
 		now = now.UTC()
 	}
+	// Delayed sparse DESTROY notifications may outlive a conntrack ID.
+	// A retained tombstone for another incarnation makes the event ambiguous.
+	if final != nil && (identity.KernelStart == 0 || identity.ID == 0) {
+		for _, prior := range s.tombstones {
+			if prior.ID != id && prior.Identity.KernelStart != v.Identity.KernelStart &&
+				tombstoneIdentityMatches(prior.Identity, identity) {
+				return domain.RuntimeSession{}, false
+			}
+		}
+	}
+	if final != nil && final.Presence.ID && identity.ID != 0 && identity == v.Identity {
+		record := conntrack.Record{
+			Presence:        conntrack.Presence{Counters: final.Presence.Counters, CountersOriginal: final.Presence.CountersOriginal, CountersReply: final.Presence.CountersReply},
+			PacketsOriginal: final.PacketsOriginal, BytesOriginal: final.BytesOriginal,
+			PacketsReply: final.PacketsReply, BytesReply: final.BytesReply,
+		}
+		s.mergeLocked(v, record, now)
+	}
 	return s.closeLocked(id, v, reason, now), true
 }
 
 // closeLocked is shared by an exact DESTROY and a verified expiry. Callers
 // must hold the store mutex and prove that this is still the same incarnation.
-func (s *RuntimeStore) closeLocked(id string, v *domain.RuntimeSession, reason string, now time.Time) domain.RuntimeSession {
+func (s *RuntimeStore) closeLocked(id string, v *activeSession, reason string, now time.Time) domain.RuntimeSession {
 	v.State = domain.SessionClosed
 	v.ClosedAt = &now
 	v.Revision++
 	if reason != "" {
 		v.Quality.Reason = reason
 	}
-	closed := v.Clone()
+	closed := materializeSession(v)
 	s.appendClosedLocked(closed, tombstone{ID: id, Identity: v.Identity, At: now})
 	s.removeIndexesLocked(id)
 	delete(s.byID, id)
 	s.stats.Closed++
 	s.stats.Active = uint64(len(s.byID))
 	s.revision++
+	s.queryRevision++
 	return closed
 }
 
@@ -793,14 +889,40 @@ func (s *RuntimeStore) Delete(id string, reason string, now time.Time) error {
 	closedAt := now.UTC()
 	v.ClosedAt = &closedAt
 	v.Quality.Reason = reason
-	closed := v.Clone()
+	closed := materializeSession(v)
 	s.appendClosedLocked(closed, tombstone{ID: id, Identity: v.Identity, At: closedAt})
 	s.removeIndexesLocked(id)
 	delete(s.byID, id)
 	s.stats.Closed++
 	s.stats.Active = uint64(len(s.byID))
 	s.revision++
+	s.queryRevision++
 	return nil
+}
+
+// ForgetTelemetry releases an excluded local flow without retaining history or
+// a tombstone. Guarded/revoked sessions keep their normal cleanup lifecycle.
+func (s *RuntimeStore) ForgetTelemetry(identity domain.ConntrackIdentity) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := s.resolveIdentityLocked(identity)
+	if id == "" {
+		return true
+	}
+	v := s.byID[id]
+	if v == nil || v.Revoked || v.Identity.Original != identity.Original ||
+		identity.KernelStart != 0 && v.Identity.KernelStart != 0 && identity.KernelStart != v.Identity.KernelStart {
+		return false
+	}
+	if v.Inspection != nil && v.Inspection.Enforcement.Status == domain.EnforcementApplied {
+		return false
+	}
+	s.removeIndexesLocked(id)
+	delete(s.byID, id)
+	s.stats.Active = uint64(len(s.byID))
+	s.revision++
+	s.queryRevision++
+	return true
 }
 
 func (s *RuntimeStore) Invalidate(id string, generation uint64, reason string, now time.Time) (domain.RuntimeSession, error) {
@@ -826,11 +948,13 @@ func (s *RuntimeStore) Invalidate(id string, generation uint64, reason string, n
 	v.InvalidatedAt = &now
 	v.InvalidationReason = reason
 	v.PolicyGeneration = generation
+	s.syncInspectionScheduleLocked(v, now)
 	v.DecisionGeneration++
 	v.Revision++
 	s.stats.Invalidated++
 	s.revision++
-	return v.Clone(), nil
+	s.queryRevision++
+	return materializeSession(v), nil
 }
 
 func (s *RuntimeStore) SetDecision(id string, generation uint64, action domain.Decision, policyID, reason string) (domain.RuntimeSession, error) {
@@ -857,7 +981,7 @@ func (s *RuntimeStore) MarkEvaluationUnavailable(id string, generation uint64, r
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
 	if v.CacheState == domain.CacheNotEvaluated && v.PolicyGeneration == generation && v.Decision == "" && v.EffectiveDecision == "" && v.DecisionReason == reason {
-		return v.Clone(), nil
+		return materializeSession(v), nil
 	}
 	v.MatchedPolicyID = ""
 	v.PolicyGeneration = generation
@@ -866,12 +990,14 @@ func (s *RuntimeStore) MarkEvaluationUnavailable(id string, generation uint64, r
 	v.EffectiveDecision = ""
 	v.DecisionReason = reason
 	v.CacheState = domain.CacheNotEvaluated
+	s.syncInspectionScheduleLocked(v, time.Now())
 	v.KernelCacheVerified = false
 	v.InvalidatedAt = nil
 	v.InvalidationReason = ""
 	v.Revision++
 	s.revision++
-	return v.Clone(), nil
+	s.queryRevision++
+	return materializeSession(v), nil
 }
 
 func (s *RuntimeStore) setDecision(id string, expectedRevision, generation uint64, action domain.Decision, policyID, reason string) (domain.RuntimeSession, error) {
@@ -896,11 +1022,13 @@ func (s *RuntimeStore) setDecision(id string, expectedRevision, generation uint6
 	}
 	v.DecisionReason = reason
 	v.CacheState = domain.CacheCached
+	s.syncInspectionScheduleLocked(v, time.Now())
 	v.InvalidatedAt = nil
 	v.InvalidationReason = ""
 	v.Revision++
 	s.revision++
-	return v.Clone(), nil
+	s.queryRevision++
+	return materializeSession(v), nil
 }
 
 func (s *RuntimeStore) MarkRevoked(id string, generation uint64, reason string) (domain.RuntimeSession, error) {
@@ -911,6 +1039,7 @@ func (s *RuntimeStore) MarkRevoked(id string, generation uint64, reason string) 
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
 	v.Revoked = true
+	s.inspectionTimers.remove(id)
 	v.CacheState = domain.CacheInvalidated
 	v.KernelCacheVerified = false
 	v.PolicyGeneration = generation
@@ -923,7 +1052,8 @@ func (s *RuntimeStore) MarkRevoked(id string, generation uint64, reason string) 
 	v.Revision++
 	s.stats.Invalidated++
 	s.revision++
-	return v.Clone(), nil
+	s.queryRevision++
+	return materializeSession(v), nil
 }
 
 func ptrTime(value time.Time) *time.Time { return &value }
@@ -931,20 +1061,35 @@ func ptrTime(value time.Time) *time.Time { return &value }
 // SetZones records the deterministic zone enrichment obtained from the
 // current connectivity program. It is intentionally separate from Apply so a
 // conntrack adapter never has to invent interface metadata.
-func (s *RuntimeStore) SetZones(id, source, destination string) (domain.RuntimeSession, error) {
+func (s *RuntimeStore) SetZones(id, source, destination string, connectionTypes ...domain.ConnectionType) (domain.RuntimeSession, error) {
+	return s.setZones(id, source, destination, 0, connectionTypes...)
+}
+
+func (s *RuntimeStore) Classify(id, source, destination string, generation uint64, kind domain.ConnectionType) (domain.RuntimeSession, error) {
+	return s.setZones(id, source, destination, generation, kind)
+}
+
+func (s *RuntimeStore) setZones(id, source, destination string, generation uint64, connectionTypes ...domain.ConnectionType) (domain.RuntimeSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.byID[id]
 	if !ok {
 		return domain.RuntimeSession{}, ErrSessionMissing
 	}
-	if v.SourceZone == source && v.DestinationZone == destination {
-		return v.Clone(), nil
+	kind := v.ConnectionType
+	if len(connectionTypes) > 0 {
+		kind = connectionTypes[0]
+	}
+	v.HostAddressGeneration = max(v.HostAddressGeneration, generation)
+	if v.SourceZone == source && v.DestinationZone == destination && v.ConnectionType == kind {
+		return materializeSession(v), nil
 	}
 	v.SourceZone, v.DestinationZone = source, destination
+	v.ConnectionType = kind
 	v.Revision++
 	s.revision++
-	return v.Clone(), nil
+	s.queryRevision++
+	return materializeSession(v), nil
 }
 
 func (s *RuntimeStore) List() []domain.RuntimeSession {
@@ -952,7 +1097,7 @@ func (s *RuntimeStore) List() []domain.RuntimeSession {
 	defer s.mu.RUnlock()
 	out := make([]domain.RuntimeSession, 0, len(s.byID))
 	for _, v := range s.byID {
-		out = append(out, v.Clone())
+		out = append(out, materializeSession(v))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
@@ -963,48 +1108,87 @@ func (s *RuntimeStore) List() []domain.RuntimeSession {
 	return out
 }
 
+// Observation accounting only needs these scalar fields. Callers asking for
+// a full snapshot still receive independent tuple and inspection values.
+func observationView(v *activeSession, full bool) domain.RuntimeSession {
+	if full {
+		return materializeSession(v)
+	}
+	return domain.RuntimeSession{SessionID: v.SessionID, PolicyGeneration: v.PolicyGeneration,
+		CacheState: v.CacheState, SourceZone: v.SourceZone, DestinationZone: v.DestinationZone,
+		HostAddressGeneration: v.HostAddressGeneration}
+}
+
+func translatedTuple(reply *domain.Tuple) *domain.Tuple {
+	if reply == nil || !reply.Valid() {
+		return nil
+	}
+	value := reply.Reverse()
+	return &value
+}
+
 func (s *RuntimeStore) Query(filter SessionFilter, page Page) PageResult {
-	s.mu.RLock()
-	all := make([]domain.RuntimeSession, 0, len(s.byID))
-	for _, v := range s.byID {
-		all = append(all, v.Clone())
-	}
-	revision := s.revision
-	s.mu.RUnlock()
-	filtered := all[:0]
-	for _, v := range all {
-		if matches(v, filter) {
-			filtered = append(filtered, v)
-		}
-	}
-	sort.Slice(filtered, func(i, j int) bool {
-		if filtered[i].CreatedAt.Equal(filtered[j].CreatedAt) {
-			return filtered[i].SessionID < filtered[j].SessionID
-		}
-		return filtered[i].CreatedAt.Before(filtered[j].CreatedAt)
-	})
 	if page.Size <= 0 {
 		page.Size = 100
 	}
-	if page.Size > 500 {
-		page.Size = 500
+	page.Size = min(page.Size, 500)
+	page.Number = max(page.Number, 1)
+	type row struct {
+		id      string
+		created time.Time
 	}
-	if page.Number <= 0 {
-		page.Number = 1
+	collect := func() []row {
+		rows := make([]row, 0, len(s.byID))
+		for id, value := range s.byID {
+			if matches(value, filter) {
+				rows = append(rows, row{id, value.CreatedAt})
+			}
+		}
+		return rows
 	}
-	start := (page.Number - 1) * page.Size
-	if start > len(filtered) {
-		start = len(filtered)
+	order := func(rows []row) {
+		sort.Slice(rows, func(i, j int) bool {
+			if rows[i].created.Equal(rows[j].created) {
+				return rows[i].id < rows[j].id
+			}
+			return rows[i].created.Before(rows[j].created)
+		})
 	}
-	end := start + page.Size
-	if end > len(filtered) {
-		end = len(filtered)
+	s.mu.RLock()
+	rows, revision := collect(), s.queryRevision
+	s.mu.RUnlock()
+	order(rows)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if revision != s.queryRevision {
+		rows = collect()
+		order(rows)
 	}
-	items := append([]domain.RuntimeSession(nil), filtered[start:end]...)
-	return PageResult{Items: items, Page: page.Number, PageSize: page.Size, Total: len(filtered), HasMore: end < len(filtered), StoreRevision: revision, SnapshotTime: time.Now().UTC()}
+	start := len(rows)
+	if page.Number-1 <= len(rows)/page.Size {
+		start = (page.Number - 1) * page.Size
+	}
+	end := min(start+page.Size, len(rows))
+	var items []domain.RuntimeSession
+	if end > start {
+		items = make([]domain.RuntimeSession, 0, end-start)
+		for _, key := range rows[start:end] {
+			items = append(items, materializeSession(s.byID[key.id]))
+		}
+	}
+	return PageResult{Items: items, Page: page.Number, PageSize: page.Size, Total: len(rows), HasMore: end < len(rows), StoreRevision: s.revision, SnapshotTime: time.Now().UTC()}
 }
 
-func matches(v domain.RuntimeSession, f SessionFilter) bool {
+func matches(v *activeSession, f SessionFilter) bool {
+	if f.monitor != nil && !f.monitor.matches(v) {
+		return false
+	}
+	if f.ExcludeProxyUpstream && v.ProxyUpstream {
+		return false
+	}
+	if f.ConnectionType != "" && v.ConnectionType != f.ConnectionType {
+		return false
+	}
 	matchesTuple := func(o domain.Tuple) bool {
 		if f.SourceIP != "" && !strings.EqualFold(o.SrcIP.String(), f.SourceIP) {
 			return false
@@ -1019,15 +1203,16 @@ func matches(v domain.RuntimeSession, f SessionFilter) bool {
 	}
 	switch f.TupleView {
 	case "translated":
-		if v.TranslatedTuple == nil || !matchesTuple(*v.TranslatedTuple) {
+		if v.ReplyTuple == nil || !v.ReplyTuple.Valid() || !matchesTuple(v.ReplyTuple.Reverse()) {
 			return false
 		}
 	case "any":
-		if !matchesTuple(v.OriginalTuple) && (v.TranslatedTuple == nil || !matchesTuple(*v.TranslatedTuple)) {
+		if !matchesTuple(v.Identity.Original) &&
+			(v.ReplyTuple == nil || !v.ReplyTuple.Valid() || !matchesTuple(v.ReplyTuple.Reverse())) {
 			return false
 		}
 	default:
-		if !matchesTuple(v.OriginalTuple) {
+		if !matchesTuple(v.Identity.Original) {
 			return false
 		}
 	}
@@ -1088,17 +1273,17 @@ func (s *RuntimeStore) ExpiredCandidates(now time.Time, budget int) ([]domain.Ru
 		value := s.byID[entry.id]
 		if value != nil && value.ExpiresAt != nil && value.ExpiresAt.Equal(entry.deadline) &&
 			!value.ExpiresAt.After(now) && !s.expiryRetryAfter[entry.id].After(now) {
-			candidates = append(candidates, value.Clone())
+			candidates = append(candidates, materializeSession(value))
 		}
 	}
 	s.mu.RUnlock()
 	return candidates, totalDue, oldest
 }
 
-func (s *RuntimeStore) expiryCandidateLocked(candidate domain.RuntimeSession, now time.Time) (*domain.RuntimeSession, bool) {
+func (s *RuntimeStore) expiryCandidateLocked(candidate domain.RuntimeSession, now time.Time) (*activeSession, bool) {
 	current := s.byID[candidate.SessionID]
 	if current == nil || current.Identity != candidate.Identity || current.Revision != candidate.Revision ||
-		!current.LastObservedAt.Equal(candidate.LastObservedAt) || current.ExpiresAt == nil || candidate.ExpiresAt == nil ||
+		!current.LastObservedAt.Equal(candidate.LastObservedAt) || current.ObservationVersion != candidate.ObservationVersion || current.ExpiresAt == nil || candidate.ExpiresAt == nil ||
 		!current.ExpiresAt.Equal(*candidate.ExpiresAt) || current.ExpiresAt.After(now) {
 		return nil, false
 	}
@@ -1138,6 +1323,7 @@ func (s *RuntimeStore) DeferExpired(candidate domain.RuntimeSession, now time.Ti
 		current.Quality.Reason = reason
 		current.Revision++
 		s.revision++
+		s.queryRevision++
 	}
 	return true
 }
@@ -1151,6 +1337,11 @@ func (s *RuntimeStore) PruneClosed(now time.Time) {
 }
 
 func (s *RuntimeStore) pruneClosedLocked(now time.Time) {
+	for key, retired := range s.retiredTelemetry {
+		if !retired.RemoveAfter.IsZero() && !retired.RemoveAfter.After(now) {
+			delete(s.retiredTelemetry, key)
+		}
+	}
 	cutoff := now.Add(-s.limits.ClosedTTL)
 	kept := s.closed[:0]
 	for _, value := range s.closed {
@@ -1171,65 +1362,21 @@ func (s *RuntimeStore) pruneClosedLocked(now time.Time) {
 	s.tombstones = tombs
 }
 
-// ReconcileMissing removes active sessions which were not present in a
-// complete conntrack dump. The caller supplies the identities observed by one
-// bounded resync and the start time of that dump. Events observed after the
-// dump began are left alone because they may describe a connection created or
-// updated while the multipart dump was in flight.
-//
-// This operation is deliberately performed under the store lock so removal,
-// index cleanup and tombstone creation are atomic with respect to NEW/UPDATE/
-// DESTROY events. The returned snapshots let the engine release any kernel
-// guards and publish lifecycle events without holding this lock.
-func (s *RuntimeStore) ReconcileMissing(seen []domain.ConntrackIdentity, before time.Time, now time.Time, reason string) []domain.RuntimeSession {
-	if before.IsZero() {
-		before = time.Now().UTC()
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	before = before.UTC()
-	now = now.UTC()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	seenIDs := make(map[string]struct{}, len(seen))
-	for _, identity := range seen {
-		if id := s.resolveIdentityLocked(identity); id != "" {
-			seenIDs[id] = struct{}{}
-		}
-	}
-	removed := make([]domain.RuntimeSession, 0)
-	for id, value := range s.byID {
-		if _, present := seenIDs[id]; present {
+// DashboardCounts reads both gauges under the same owner lock, without cloning sessions.
+func (s *RuntimeStore) DashboardCounts(generation uint64) (active, allowed uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, v := range s.byID {
+		if v.ProxyUpstream {
 			continue
 		}
-		if value.LastObservedAt.After(before) {
-			continue
+		active++
+		if v.EffectiveDecision == domain.DecisionAllow && v.DecisionGeneration == generation && v.InvalidatedAt == nil && !v.Revoked {
+			allowed++
 		}
-		value.State = domain.SessionClosed
-		closedAt := now
-		value.ClosedAt = &closedAt
-		value.CacheState = domain.CacheInvalidated
-		value.KernelCacheVerified = false
-		if reason != "" {
-			value.Quality.Reason = reason
-		}
-		value.Revision++
-		closed := value.Clone()
-		s.appendClosedLocked(closed, tombstone{ID: id, Identity: value.Identity, At: now})
-		s.removeIndexesLocked(id)
-		delete(s.byID, id)
-		removed = append(removed, closed)
 	}
-	if len(removed) > 0 {
-		s.stats.Closed += uint64(len(removed))
-		s.stats.Active = uint64(len(s.byID))
-		s.revision++
-	}
-	return removed
+	return
 }
-
 func (s *RuntimeStore) Stats() RuntimeStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

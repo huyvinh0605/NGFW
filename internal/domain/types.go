@@ -116,6 +116,10 @@ type Zone struct {
 }
 
 type Route struct {
+	Name            string `json:"name,omitempty"`
+	Blackhole       bool   `json:"blackhole,omitempty"`
+	Monitor         bool   `json:"monitor,omitempty"`
+	MonitorIP       string `json:"monitor_ip,omitempty"`
 	ID              string `json:"id"`
 	DestinationCIDR string `json:"destination_cidr"`
 	Gateway         string `json:"gateway"`
@@ -316,6 +320,9 @@ type SecurityPolicy struct {
 	Priority             int      `json:"priority"`
 	SourceZones          []string `json:"source_zones,omitempty"`
 	DestinationZones     []string `json:"destination_zones,omitempty"`
+	SourcePort           string   `json:"source_port,omitempty"`
+	SourceZoneNet        string   `json:"source_zone_net,omitempty"`
+	DestinationZoneNet   string   `json:"destination_zone_net,omitempty"`
 	SourceAddresses      []string `json:"source_addresses,omitempty"`
 	DestinationAddresses []string `json:"destination_addresses,omitempty"`
 	Services             []string `json:"services,omitempty"`
@@ -332,6 +339,7 @@ type SecurityPolicy struct {
 }
 
 type SecurityProfile struct {
+	FlowML                  *FlowMLProfile      `json:"flow_ml,omitempty"`
 	ID                      string              `json:"id"`
 	Name                    string              `json:"name"`
 	IDSIPSEnabled           bool                `json:"ids_ips_enabled"`
@@ -386,24 +394,26 @@ type AuditEntry struct {
 }
 
 type Config struct {
-	Interfaces                     []Interface        `json:"interfaces"`
-	Zones                          []Zone             `json:"zones"`
-	Routes                         []Route            `json:"routes"`
-	NATRules                       []NATRule          `json:"nat_rules"`
-	Policies                       []SecurityPolicy   `json:"policies"`
-	Profiles                       []SecurityProfile  `json:"security_profiles"`
-	MaxSessions                    int                `json:"max_sessions"`
-	MaxEventsQueue                 int                `json:"max_events_queue"`
-	MaxHTTPBodyInspection          int                `json:"max_http_body_inspection"`
-	MaxHTTPHeaderSize              int                `json:"max_http_header_size"`
-	MaxURLLength                   int                `json:"max_url_length"`
-	MaxMLInputLength               int                `json:"max_ml_input_length"`
-	MLTimeoutMillis                int                `json:"ml_timeout_millis"`
-	RequestInspectionTimeoutMillis int                `json:"request_inspection_timeout_millis"`
-	DefaultDeny                    bool               `json:"default_deny"`
-	Inspection                     *InspectionConfig  `json:"inspection,omitempty"`
-	RequestGate                    *RequestGateConfig `json:"request_gate,omitempty"`
-	TLSExclusions                  []TLSExclusion     `json:"tls_exclusions,omitempty"`
+	Protection                     *ProtectionConfig      `json:"protection,omitempty"`
+	Interfaces                     []Interface            `json:"interfaces"`
+	Zones                          []Zone                 `json:"zones"`
+	Routes                         []Route                `json:"routes"`
+	NATRules                       []NATRule              `json:"nat_rules"`
+	Policies                       []SecurityPolicy       `json:"policies"`
+	Profiles                       []SecurityProfile      `json:"security_profiles"`
+	MaxSessions                    int                    `json:"max_sessions"`
+	MaxEventsQueue                 int                    `json:"max_events_queue"`
+	MaxHTTPBodyInspection          int                    `json:"max_http_body_inspection"`
+	MaxHTTPHeaderSize              int                    `json:"max_http_header_size"`
+	MaxURLLength                   int                    `json:"max_url_length"`
+	MaxMLInputLength               int                    `json:"max_ml_input_length"`
+	MLTimeoutMillis                int                    `json:"ml_timeout_millis"`
+	RequestInspectionTimeoutMillis int                    `json:"request_inspection_timeout_millis"`
+	DefaultDeny                    bool                   `json:"default_deny"`
+	Inspection                     *InspectionConfig      `json:"inspection,omitempty"`
+	RequestGate                    *RequestGateConfig     `json:"request_gate,omitempty"`
+	TLSExclusions                  []TLSExclusion         `json:"tls_exclusions,omitempty"`
+	NetworkServices                *NetworkServicesConfig `json:"network_services,omitempty"`
 }
 
 type ConfigVersion struct {

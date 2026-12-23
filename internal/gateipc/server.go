@@ -29,21 +29,65 @@ func (server *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if server == nil || server.Handler == nil || listener == nil {
 		return protocolError(CodeInternal)
 	}
-	concurrent, pending := server.MaxConcurrent, server.MaxPending
+	return ServeBoundedUnix(ctx, listener, server.MaxConcurrent, server.MaxPending, 0, server.ServeConn)
+}
+
+// ServeBoundedUnix shares the existing fixed-worker, bounded-queue transport
+// without sharing v1's operation registry or authorization policy. A nonzero
+// queueTimeout includes queue wait in the exchange deadline; zero preserves v1.
+func ServeBoundedUnix(ctx context.Context, listener net.Listener, concurrent, pending int, queueTimeout time.Duration, exchange func(context.Context, net.Conn)) error {
+	if listener == nil || exchange == nil || queueTimeout < 0 || queueTimeout > 2*time.Second {
+		return protocolError(CodeMalformed)
+	}
 	if concurrent <= 0 || concurrent > 256 || pending < 0 || pending > 1024 {
 		return protocolError(CodeMalformed)
 	}
 	if listener.Addr().Network() != "unix" {
 		return protocolError(CodeMalformed)
 	}
-	queue := make(chan net.Conn, pending)
+	return serveBounded(ctx, listener, concurrent, pending, queueTimeout, exchange)
+}
+
+// ServeBoundedLoopback reuses fixed workers/queue for a local adaptation
+// service. This checks bind scope only; the caller MUST authenticate its peer
+// and transaction. TCP loopback itself is not an authorization mechanism.
+func ServeBoundedLoopback(ctx context.Context, listener net.Listener, concurrent, pending int, timeout time.Duration, exchange func(context.Context, net.Conn)) error {
+	if listener == nil || exchange == nil || ctx == nil || concurrent < 1 || concurrent > 128 || pending < 0 || pending > 128 || timeout <= 0 || timeout > 30*time.Second {
+		return protocolError(CodeMalformed)
+	}
+	address, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || !address.IP.IsLoopback() {
+		return protocolError(CodeMalformed)
+	}
+	return serveBounded(ctx, listener, concurrent, pending, timeout, exchange)
+}
+
+func serveBounded(ctx context.Context, listener net.Listener, concurrent, pending int, queueTimeout time.Duration, exchange func(context.Context, net.Conn)) error {
+	if ctx == nil {
+		return protocolError(CodeMalformed)
+	}
+	type accepted struct {
+		connection net.Conn
+		at         time.Time
+	}
+	queue := make(chan accepted, pending)
 	var workers sync.WaitGroup
 	for range concurrent {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			for connection := range queue {
-				server.ServeConn(ctx, connection)
+			for item := range queue {
+				if queueTimeout == 0 {
+					exchange(ctx, item.connection)
+					continue
+				}
+				work, cancel := context.WithDeadline(ctx, item.at.Add(queueTimeout))
+				if work.Err() == nil {
+					exchange(work, item.connection)
+				} else {
+					_ = item.connection.Close()
+				}
+				cancel()
 			}
 		}()
 	}
@@ -62,7 +106,7 @@ func (server *Server) Serve(ctx context.Context, listener net.Listener) error {
 			return err
 		}
 		select {
-		case queue <- connection:
+		case queue <- accepted{connection: connection, at: time.Now()}:
 		default:
 			_ = connection.Close()
 		}

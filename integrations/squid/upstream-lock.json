@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "purpose": "WI-00 reproducible upstream inputs; not a production-ready runtime manifest",
+  "components": [
+    {
+      "component": "squid",
+      "tag": "SQUID_7_8",
+      "url": "https://github.com/squid-cache/squid/releases/download/SQUID_7_8/squid-7.8.tar.xz",
+      "sha256": "52cd716f568faccbd3e237d77fd3518cbfe1548dfa2ebd8871b5a112e8ab0063",
+      "tag_object_sha": "16716ff240b3d1fc07dd8cf019528d2c057a1683",
+      "commit": "16716ff240b3d1fc07dd8cf019528d2c057a1683",
+      "repository": "https://github.com/squid-cache/squid"
+    },
+    {
+      "component": "modsecurity",
+      "tag": "v3.0.18",
+      "url": "https://github.com/owasp-modsecurity/ModSecurity/releases/download/v3.0.18/modsecurity-v3.0.18.tar.gz",
+      "sha256": "971e764a456c5b8da431026cfc7bd879d972e25d446e199920722433bdf3f920",
+      "tag_object_sha": "f8d3fd583ae305550b24703d1864ec3f0023aa1f",
+      "commit": "98f35453fc7e555bf7e2a1ed663e4b908bbada55",
+      "repository": "https://github.com/owasp-modsecurity/ModSecurity"
+    },
+    {
+      "component": "crs",
+      "tag": "v4.25.2",
+      "url": "https://github.com/coreruleset/coreruleset/releases/download/v4.25.2/coreruleset-4.25.2-minimal.tar.gz",
+      "sha256": "a2d4b2a5bb4f397f7e40d4e22d0346350706a5f17c1cfefc09e8b9740e00d87e",
+      "tag_object_sha": "89e969123cd14ed1cdb68c49735145d48ebcb931",
+      "commit": "b9818c3718bc75b99403aed6c4b23773004c5412",
+      "repository": "https://github.com/coreruleset/coreruleset"
+    },
+    {
+      "component": "connector-json",
+      "tag": "v3.12.0",
+      "url": "https://github.com/nlohmann/json/releases/download/v3.12.0/json.hpp",
+      "sha256": "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63",
+      "repository": "https://github.com/nlohmann/json",
+      "license": "MIT",
+      "usage": "typed connector protocol; source parser reused instead of custom JSON parser"
+    }
+  ],
+  "squid_build_flags": [
+    "--with-openssl",
+    "--enable-ssl-crtd",
+    "--enable-icap-client",
+    "--enable-linux-netfilter",
+    "--disable-strict-error-checking"
+  ],
+  "native_worker": "linux/cgo, libmodsecurity isolated in worker process",
+  "crs_channel": "4.25 LTS",
+  "detached_signature_verification": "NOT_RUN; downloaded bytes match official release API SHA256",
+  "capabilities": {
+    "http1": "TARGET_UNVERIFIED",
+    "tls_bump": "TARGET_UNVERIFIED",
+    "http2": "NOT_ADVERTISED",
+    "inbound_tls_binding": "NOT_ADVERTISED",
+    "partial_body_allow": "UNSUPPORTED"
+  }
+}

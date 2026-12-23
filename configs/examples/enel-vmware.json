@@ -1,0 +1,27 @@
+{
+  "interfaces": [
+    {"id":"wan0","name":"WAN","system_name":"ens33","zone_id":"wan","mode":"L3","ipv4_addresses":["192.0.2.2/24"],"mtu":1500,"admin_state":true},
+    {"id":"lan0","name":"LAN","system_name":"ens37","zone_id":"lan","mode":"L3","ipv4_addresses":["192.168.10.1/24"],"mtu":1500,"admin_state":true},
+    {"id":"dmz0","name":"DMZ","system_name":"ens38","zone_id":"dmz","mode":"L3","ipv4_addresses":["10.20.0.1/24"],"mtu":1500,"admin_state":true},
+    {"id":"mgmt0","name":"MGMT","system_name":"ens39","zone_id":"mgmt","mode":"MANAGEMENT","ipv4_addresses":["192.168.100.1/24"],"mtu":1500,"admin_state":true}
+  ],
+  "zones": [
+    {"id":"wan","name":"WAN"},
+    {"id":"lan","name":"LAN"},
+    {"id":"dmz","name":"DMZ"},
+    {"id":"mgmt","name":"MGMT"}
+  ],
+  "routes": [],
+  "nat_rules": [],
+  "policies": [],
+  "security_profiles": [],
+  "max_sessions": 50000,
+  "max_events_queue": 10000,
+  "max_http_body_inspection": 65536,
+  "max_http_header_size": 32768,
+  "max_url_length": 8192,
+  "max_ml_input_length": 65536,
+  "ml_timeout_millis": 200,
+  "request_inspection_timeout_millis": 2000,
+  "default_deny": true
+}

@@ -119,6 +119,13 @@ func isL3L4FirstMatchPolicy(policy domain.SecurityPolicy) bool {
 }
 
 func policyMatchCovers(earlier, later domain.SecurityPolicy) bool {
+	if earlier.SourcePort != "" {
+		a, e := domain.SourceRange(earlier.SourcePort)
+		b, f := domain.SourceRange(later.SourcePort)
+		if e != nil || f != nil || a.First > b.First || a.Last < b.Last {
+			return false
+		}
+	}
 	return stringSelectorsCover(earlier.SourceZones, later.SourceZones) &&
 		stringSelectorsCover(earlier.DestinationZones, later.DestinationZones) &&
 		addressSelectorsCover(earlier.SourceAddresses, later.SourceAddresses) &&

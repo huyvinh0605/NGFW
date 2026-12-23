@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kltngfw/ngfw/internal/inspection/gatemetrics"
 	"github.com/kltngfw/ngfw/internal/inspection/suricata_socket"
 )
 
@@ -47,8 +48,8 @@ func ProductionFactory(config ProcessConfig) (SessionFactory, error) {
 	if config.Binary == "" || !filepath.IsAbs(config.ConfigPath) || !filepath.IsAbs(config.RootDir) {
 		return nil, ErrInvalidConfig
 	}
-	if config.StartupTimeout <= 0 || config.StartupTimeout > 30*time.Second {
-		config.StartupTimeout = 10 * time.Second
+	if config.StartupTimeout <= 0 || config.StartupTimeout > 5*time.Minute {
+		config.StartupTimeout = 2 * time.Minute
 	}
 	if config.PollInterval <= 0 || config.PollInterval > time.Second {
 		config.PollInterval = 25 * time.Millisecond
@@ -151,9 +152,12 @@ func (session *suricataSession) Run(ctx context.Context, pcapPath, outputDir str
 		return nil, ErrUnavailable
 	default:
 	}
+	submitStarted := gatemetrics.Start()
 	if err := session.client.Submit(ctx, pcapPath, outputDir); err != nil {
 		return nil, errors.Join(ErrUnavailable, err)
 	}
+	gatemetrics.Finish(gatemetrics.Submit, submitStarted)
+	sensorStarted := gatemetrics.Start()
 	// Submission acknowledgement plus drained current/list/count is required.
 	// Neither a fixed sleep nor an empty EVE file is evidence of inspection.
 	ticker := time.NewTicker(session.poll)
@@ -188,8 +192,11 @@ func (session *suricataSession) Run(ctx context.Context, pcapPath, outputDir str
 			}
 		}
 		if current == "" && len(queued) == 0 && depth == 0 {
+			readStarted := gatemetrics.Start()
 			eve, err := readBoundedEVE(filepath.Join(outputDir, "eve.json"))
+			gatemetrics.Finish(gatemetrics.ReadEVE, readStarted)
 			if err == nil {
+				gatemetrics.Finish(gatemetrics.SensorWait, sensorStarted)
 				return eve, nil
 			}
 			if !errors.Is(err, ErrOutputUnavailable) {

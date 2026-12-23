@@ -256,6 +256,19 @@ func matchesSecurityQuery(event domain.ThreatEvent, query domain.SecurityQuery) 
 		(query.Application == "" || strings.EqualFold(event.Application.Name, query.Application))
 }
 
+// BlockedCount counts retained block evidence, not signatures or unique attacks.
+func (s *SecurityEventStore) BlockedCount() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var count uint64
+	for i := 0; i < s.count; i++ {
+		e := s.items[(s.head+i)%s.capacity].event
+		if e.Verdict == domain.VerdictDrop && (e.Enforcement.Status == domain.EnforcementReported || e.Enforcement.Status == domain.EnforcementApplied) {
+			count++
+		}
+	}
+	return count
+}
 func (s *SecurityEventStore) Stats() domain.SecurityEventStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

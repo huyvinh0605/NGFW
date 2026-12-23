@@ -98,7 +98,13 @@ func RenderM4TPROXYSelection(config domain.Config, plan ProxySelectionPlan) (str
 					portMatch += "-" + strconv.Itoa(int(port.Last))
 				}
 				match := strings.Join(append(append([]string{}, base...), "fib daddr type unicast", "tcp dport "+portMatch), " ")
-				output.WriteString(fmt.Sprintf("    %s tproxy ip to :%d meta mark set meta mark | 0x%08x accept comment \"m4:%s\"\n", match, listener, M4TPROXYMark, rule.ID))
+				target := fmt.Sprintf(":%d", listener)
+				if domain.UsesWebInspection(config) {
+					// Squid's verified listeners are bound to loopback. A port-only
+					// TPROXY lookup uses the ingress address and cannot find them.
+					target = "127.0.0.1" + target
+				}
+				output.WriteString(fmt.Sprintf("    %s tproxy ip to %s meta mark set meta mark | 0x%08x accept comment \"m4:%s\"\n", match, target, M4TPROXYMark, rule.ID))
 				// If the listener disappears, the packet must not fall through to
 				// ordinary forwarding without its synchronous request gate.
 				output.WriteString(fmt.Sprintf("    %s drop comment \"m4-no-listener:%s\"\n", match, rule.ID))
@@ -204,6 +210,12 @@ func m4TPROXYDNATZoneGuard(rule domain.NATRule, zones map[string][]string) (stri
 
 func m4TPROXYBase(rule connectivity.Rule, zones map[string][]string) ([]string, error) {
 	parts := make([]string, 0, 4)
+	if rule.SourcePort != "" {
+		if _, err := domain.SourceRange(rule.SourcePort); err != nil {
+			return nil, err
+		}
+		parts = append(parts, "th sport "+rule.SourcePort)
+	}
 	for _, group := range []struct {
 		zones  map[string]struct{}
 		prefix string

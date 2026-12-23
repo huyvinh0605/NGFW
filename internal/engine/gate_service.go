@@ -24,13 +24,22 @@ import (
 // session store, or independent firewall engine. Scope is the engine's own
 // conntrack namespace/zone, not an untrusted value supplied over proxy IPC.
 type GateService struct {
-	Runtime *Runtime
-	Scope   flow.Scope
+	WebAudit *WebAuditLog
+	Runtime  *Runtime
+	Scope    flow.Scope
 	// RunningConfig returns a coherent Running config/version, never Candidate.
 	RunningConfig func() (domain.Config, uint64)
 	// InterceptionReady is supplied by verified kernel activation. Nil is OFF.
 	InterceptionReady   func(uint64) bool
 	ActivationArtifacts func(uint64) domain.RequestGateArtifacts
+	// WebAcceptance reads the accepted, heartbeat-fresh web runtime in memory.
+	// Nil disables the new gate. Preparation/activation owns this authority;
+	// neither an IPC caller nor configuration alone may manufacture acceptance.
+	WebAcceptance       func() (WebRuntimeAcceptance, error)
+	WebReleases         *ReleaseLedger
+	WebRuntimes         *WebRuntimeRegistry // installed once by the activation owner before serving
+	RefreshWebKernel    func(context.Context)
+	WebKernelAcceptance func(uint64) (WebKernelReceipt, error) // verified web-specific snapshot, never legacy readiness
 	preparationMu       sync.RWMutex
 	preparation         *domain.RequestGateRuntime
 	instanceOnce        sync.Once
@@ -46,6 +55,7 @@ type GateService struct {
 	gateConnections   map[string]gateConnectionRecord
 	gateDecisions     map[string]gateDecisionRecord
 	gateDecisionOrder *list.List
+	gateOrdinaryOrder *list.List
 	gateDecisionBytes int
 	gateSequence      uint64
 	MaxConnections    int
@@ -54,6 +64,12 @@ type GateService struct {
 }
 
 func (service *GateService) HandleGate(ctx context.Context, operation gateipc.Operation, payload json.RawMessage) (gateipc.Result, error) {
+	if service != nil && service.RunningConfig != nil && (operation == gateipc.OpenConnection || operation == gateipc.EvaluateRequest) {
+		current, _ := service.RunningConfig()
+		if domain.EffectiveWebBackend(current) != domain.WebBackendLegacy {
+			return gateipc.Result{}, &gateipc.ProtocolError{Code: gateipc.CodeEngineDown}
+		}
+	}
 	switch operation {
 	case gateipc.GateHealthPing:
 		var heartbeat domain.RequestGateHeartbeat
@@ -223,6 +239,21 @@ func (service *GateService) decideGate(program connectivity.Program, view connec
 	}
 	decision.ProfileID = plan.ProfileID
 	decision.FailMode = plan.FailMode
+	if binding := plan.InboundTLSBinding; binding.Enabled() {
+		host, err := configpkg.CanonicalTLSDomain(open.TLS.SNI)
+		if !*open.IsTLS || open.TLSFailureCode != "" || err != nil || host != binding.InboundServerName {
+			decision.ReasonCode = "TLS_INBOUND_SNI_MISMATCH"
+			return decision
+		}
+		decision.InboundTLSBinding = binding
+		decision.UpstreamHost = binding.UpstreamServerName
+		if decision.UpstreamHost == "" {
+			decision.UpstreamHost = binding.InboundServerName
+		}
+		decision.Action = domain.TLSGateDecrypt
+		decision.ReasonCode = "GATE_INSPECTION_REQUIRED"
+		return decision
+	}
 	if !*open.IsTLS {
 		decision.Action = domain.TLSGateInspectHTTP
 		decision.ReasonCode = "GATE_INSPECTION_REQUIRED"

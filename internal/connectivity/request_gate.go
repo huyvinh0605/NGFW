@@ -13,18 +13,23 @@ import (
 // RequestGatePlan is a snapshot of the gate contract for one first-match
 // connectivity ALLOW. It is never a second policy evaluator.
 type RequestGatePlan struct {
-	Enabled        bool                `json:"enabled"`
-	PolicyID       string              `json:"policy_id,omitempty"`
-	ProfileID      string              `json:"profile_id,omitempty"`
-	Generation     uint64              `json:"generation"`
-	TLSMode        domain.TLSMode      `json:"tls_mode,omitempty"`
-	FailMode       domain.GateFailMode `json:"fail_mode,omitempty"`
-	OversizeAction string              `json:"oversize_action,omitempty"`
-	EncodingAction string              `json:"unsupported_encoding_action,omitempty"`
-	BlockQUIC      bool                `json:"block_quic"`
-	RulesetID      string              `json:"ruleset_id,omitempty"`
-	exclusions     *compiledTLSExclusions
-	tcpPorts       []PortRange
+	domain.InboundTLSBinding
+	Backend          domain.WebBackend   `json:"backend,omitempty"`
+	WebProfileID     string              `json:"web_profile_id,omitempty"`
+	WebProfileDigest string              `json:"web_profile_digest,omitempty"`
+	WebBundleID      string              `json:"web_bundle_id,omitempty"`
+	Enabled          bool                `json:"enabled"`
+	PolicyID         string              `json:"policy_id,omitempty"`
+	ProfileID        string              `json:"profile_id,omitempty"`
+	Generation       uint64              `json:"generation"`
+	TLSMode          domain.TLSMode      `json:"tls_mode,omitempty"`
+	FailMode         domain.GateFailMode `json:"fail_mode,omitempty"`
+	OversizeAction   string              `json:"oversize_action,omitempty"`
+	EncodingAction   string              `json:"unsupported_encoding_action,omitempty"`
+	BlockQUIC        bool                `json:"block_quic"`
+	RulesetID        string              `json:"ruleset_id,omitempty"`
+	exclusions       *compiledTLSExclusions
+	tcpPorts         []PortRange
 }
 
 // A compiled set belongs to one immutable Program generation. Plans may
@@ -233,7 +238,8 @@ func CompileM4(c domain.Config, generation uint64) (Program, error) {
 			continue
 		}
 		program.requestGates[policy.ID] = RequestGatePlan{
-			Enabled: true, PolicyID: policy.ID, ProfileID: profile.ID,
+			InboundTLSBinding: profile.RequestGate.InboundTLSBinding,
+			Enabled:           true, PolicyID: policy.ID, ProfileID: profile.ID,
 			Generation: generation, TLSMode: profile.TLSMode,
 			FailMode:       profile.RequestGate.FailMode,
 			OversizeAction: profile.RequestGate.OversizeAction,
@@ -241,6 +247,18 @@ func CompileM4(c domain.Config, generation uint64) (Program, error) {
 			BlockQUIC:      profile.RequestGate.BlockQUIC, RulesetID: gate.RulesetID,
 			exclusions: sharedExclusions,
 			tcpPorts:   RequestGateTCPPorts(compiledRules[policy.ID]),
+		}
+	}
+	if domain.UsesWebInspection(c) {
+		web, err := CompileWebPlan(c, program, generation)
+		if err != nil {
+			return Program{}, err
+		}
+		for id, binding := range web.Policies {
+			plan := program.requestGates[id]
+			plan.Backend, plan.WebProfileID, plan.WebProfileDigest, plan.WebBundleID = web.Backend, binding.ProfileID, binding.ProfileDigest, web.BundleID
+			plan.RulesetID = "" // ET/SID semantics do not apply to the web detector.
+			program.requestGates[id] = plan
 		}
 	}
 	return program, nil

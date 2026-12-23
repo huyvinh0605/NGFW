@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "squid_tag": "SQUID_7_8",
+  "squid_commit": "16716ff240b3d1fc07dd8cf019528d2c057a1683",
+  "basis": "unmodified official release source",
+  "status": "HTTP_TLS_CALLSITES_BUILT_RUNTIME_MATRIX_PENDING",
+  "hooks": [
+    {
+      "edge": "CONNECTION_TLS_INITIAL",
+      "file": "src/client_side.cc",
+      "symbol": "ConnStateData::postHttpsAccept",
+      "lines": [
+        2465
+      ],
+      "source_sha256": "22bd2aeca0a390233c25e935fb0bc802fe36e003a9af0b94844468af46999a86",
+      "required_change": "Initial interception must enter peek; no unapproved splice/tunnel",
+      "callsite_implemented": true,
+      "acceptance": "LINUX_BUILD_ONLY"
+    },
+    {
+      "edge": "CONNECTION_TLS_CLIENT_HELLO",
+      "file": "src/client_side.cc",
+      "symbol": "ConnStateData::startPeekAndSplice",
+      "lines": [
+        2964
+      ],
+      "source_sha256": "22bd2aeca0a390233c25e935fb0bc802fe36e003a9af0b94844468af46999a86",
+      "required_change": "Async engine decision at tlsBump2 before bump/splice",
+      "callsite_implemented": true,
+      "acceptance": "LINUX_BUILD_ONLY"
+    },
+    {
+      "edge": "CONNECTION_TLS_CALLBACK",
+      "file": "src/client_side.cc",
+      "symbol": "httpsSslBumpStep2AccessCheckDone",
+      "lines": [
+        2899
+      ],
+      "source_sha256": "22bd2aeca0a390233c25e935fb0bc802fe36e003a9af0b94844468af46999a86",
+      "required_change": "Protected path must not map denied/missing result to bumpSplice",
+      "callsite_implemented": true,
+      "acceptance": "LINUX_BUILD_ONLY"
+    },
+    {
+      "edge": "CONNECTION_EXPLICIT_CONNECT",
+      "file": "src/client_side_request.cc",
+      "symbol": "ClientRequestContext::sslBumpAccessCheck",
+      "lines": [
+        1246
+      ],
+      "source_sha256": "4520dfce14af6a1aa38cdc743bc5baab0cec35912cf82cb297370df484be67f7",
+      "required_change": "Reject client-issued CONNECT in ClientHttpRequest::sentinelGate; only Squid-created transparent CONNECT enters the ClientHello path",
+      "callsite_implemented": true,
+      "implementation": "sentinel/SquidClientHooks.cc",
+      "acceptance": "LINUX_BUILD_ONLY"
+    },
+    {
+      "edge": "REQUEST_BEGIN",
+      "file": "src/client_side_request.cc",
+      "symbol": "ClientHttpRequest::doCallouts",
+      "lines": [
+        1625
+      ],
+      "source_sha256": "4520dfce14af6a1aa38cdc743bc5baab0cec35912cf82cb297370df484be67f7",
+      "required_change": "Reserve request lease before adaptation/body read; inherited validated connection context",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "REQUEST_ICAP_METADATA",
+      "file": "src/adaptation/icap/ModXact.cc",
+      "symbol": "Adaptation::Icap::ModXact::makeRequestHeaders",
+      "lines": [
+        1379
+      ],
+      "source_sha256": "d4707dced82539ea6e8f0cedaab0892c109961e6b6e982544b772eb4124baf17",
+      "required_change": "Trusted outer one-time ticket; strip client-supplied internal names",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "ADAPTED_HEADERS",
+      "file": "src/client_side_request.cc",
+      "symbol": "ClientHttpRequest::handleAdaptedHeader",
+      "lines": [
+        1897
+      ],
+      "source_sha256": "4520dfce14af6a1aa38cdc743bc5baab0cec35912cf82cb297370df484be67f7",
+      "required_change": "Replace immediate doCallouts with bounded HeldAdaptation drain/seal",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "UPSTREAM_FIRST_WRITE",
+      "file": "src/http.cc",
+      "symbol": "HttpStateData::sendRequest",
+      "lines": [
+        2418
+      ],
+      "source_sha256": "3a8b9740dacd9bc2f90570bca5d10381d47d1df9db2124dee9e2ebc6d5c81436",
+      "required_change": "Require sealed binding and confirmed one-shot permit before Comm::Write",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "UPSTREAM_ASYNC_ENTRY",
+      "file": "src/http.cc",
+      "symbol": "HttpStateData::start",
+      "lines": [
+        2545
+      ],
+      "source_sha256": "3a8b9740dacd9bc2f90570bca5d10381d47d1df9db2124dee9e2ebc6d5c81436",
+      "required_change": "Wait asynchronously for permit; pending must not be interpreted as sendRequest false/abort",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "UPSTREAM_WRITE_OUTCOME",
+      "file": "src/http.cc",
+      "symbol": "HttpStateData::wroteLast",
+      "lines": [
+        1715
+      ],
+      "source_sha256": "3a8b9740dacd9bc2f90570bca5d10381d47d1df9db2124dee9e2ebc6d5c81436",
+      "required_change": "Report bytes attempted, not delivery; no SUCCESS from write completion alone",
+      "callsite_implemented": false
+    },
+    {
+      "edge": "UPSTREAM_BODY_ABORT",
+      "file": "src/http.cc",
+      "symbol": "HttpStateData::handleRequestBodyProducerAborted",
+      "lines": [
+        2633
+      ],
+      "source_sha256": "3a8b9740dacd9bc2f90570bca5d10381d47d1df9db2124dee9e2ebc6d5c81436",
+      "required_change": "Report partial/unknown; no replay",
+      "callsite_implemented": false
+    },
+    {
+      "edge": "RETRY_GATE",
+      "file": "src/FwdState.cc",
+      "symbol": "FwdState::checkRetriable",
+      "lines": [
+        735
+      ],
+      "source_sha256": "ff121f83648db643340c519ad61691d30659520a9dbaacfc3018a4885fdd035b",
+      "required_change": "Protected request must never start a second HTTP attempt",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "REFORWARD_GATE",
+      "file": "src/FwdState.cc",
+      "symbol": "FwdState::reforward",
+      "lines": [
+        1308
+      ],
+      "source_sha256": "ff121f83648db643340c519ad61691d30659520a9dbaacfc3018a4885fdd035b",
+      "required_change": "Disable alternate peers/reforward after permit/first attempt",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "BODY_DRAIN_INTERFACE",
+      "file": "src/BodyPipe.h",
+      "symbol": "class BodyPipe:",
+      "lines": [
+        90
+      ],
+      "source_sha256": "910120bece2bb5fa33b50dee7e23d477a9f767797f604c849d10a3d5425150ba",
+      "required_change": "BodyConsumer/Producer replay bridge; MaxCapacity 64KiB must not bound complete body",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "UPSTREAM_RESPONSE_HEADERS",
+      "file": "src/http.cc",
+      "symbol": "HttpStateData::haveParsedReplyHeaders",
+      "lines": [
+        936
+      ],
+      "source_sha256": "3a8b9740dacd9bc2f90570bca5d10381d47d1df9db2124dee9e2ebc6d5c81436",
+      "required_change": "Capture actual upstream status; local error response is not origin result",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    },
+    {
+      "edge": "UPSTREAM_RESPONSE_COMPLETE",
+      "file": "src/clients/Client.cc",
+      "symbol": "Client::serverComplete",
+      "lines": [
+        180
+      ],
+      "source_sha256": "51791411e3484ac9a85e2db2d91f9a3cd5e82f7e8671cc3a7c8102080d52826f",
+      "required_change": "Record complete response only from upstream completion, distinguish premature EOF",
+      "callsite_implemented": true,
+      "acceptance": "COMPONENT_ONLY_FULL_MATRIX_PENDING"
+    }
+  ],
+  "component_sources": [
+    "sentinel/BridgeCall.cc",
+    "sentinel/BridgeProtocol.cc",
+    "sentinel/ConnectionHook.cc",
+    "sentinel/HeldAdaptation.cc",
+    "sentinel/ReleaseHook.cc",
+    "sentinel/RequestHook.cc",
+    "sentinel/ResultHook.cc",
+    "sentinel/SquidBridgeJob.cc",
+    "sentinel/SquidClientHooks.cc",
+    "sentinel/SquidConnector.cc",
+    "sentinel/SquidHeldJob.cc",
+    "sentinel/SquidReplayJob.cc",
+    "sentinel/SquidRequestView.cc",
+    "sentinel/SquidResultJob.cc"
+  ],
+  "excluded_until_proved": [
+    "HTTP/2",
+    "HTTP/3",
+    "inbound TLS artifacts",
+    "arbitrary CONNECT/WebSocket upgrade",
+    "cache/store-id/URL rewriting",
+    "parent proxy retries",
+    "IPv6 interception"
+  ],
+  "runtime_evidence": "artifacts/web-inspection-20261216/squid-probe-current.json",
+  "tls_build_evidence": "artifacts/web-inspection-20261216/wi07-host-build.json"
+}

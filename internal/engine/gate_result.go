@@ -72,20 +72,17 @@ func (service *GateService) ReportRequestResult(ctx context.Context, input domai
 	}
 	// Preserve the byte budget even when an annotation grows an existing record.
 	for service.gateDecisionBytes-record.size+len(encoded) > maxBytes {
-		front := service.gateDecisionOrder.Front()
-		if front != nil && front.Value.(string) == input.RequestID {
-			front = front.Next()
-		}
-		if front == nil {
+		id := service.gateEvictionCandidateLocked(input.RequestID)
+		if id == "" {
 			return bad()
 		}
-		id := front.Value.(string)
 		service.removeGateDecisionLocked(id, service.gateDecisions[id])
 	}
 	service.gateSequence++
 	service.gateDecisionBytes += len(encoded) - record.size
 	record.evidence, record.size = evidence, len(encoded)
-	service.gateDecisionOrder.MoveToBack(record.node)
+	// Forward facts advance the read cursor, not creation order or TTL. This
+	// preserves ordered expiry without a full-store sweep on each insertion.
 	service.gateDecisions[input.RequestID] = record
 	event = &domain.RuntimeEvent{Kind: domain.EventRequestGateResult, Class: domain.EventClassInspection,
 		EventID: input.DecisionID, SessionID: evidence.Decision.SessionID, Timestamp: now,

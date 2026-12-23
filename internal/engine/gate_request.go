@@ -21,12 +21,15 @@ const (
 	defaultEvidenceBytes   = 16 << 20
 	gateConnectionTTL      = 5 * time.Minute
 	gateDecisionTTL        = 10 * time.Minute
+	gateAlertTTL           = 24 * time.Hour
 )
 
 type gateConnectionRecord struct {
 	open      domain.ProxyConnectionOpen
 	sessionID string
+	action    domain.TLSGateAction
 	expires   time.Time
+	web       *webConnectionIdentity
 }
 
 type gateDecisionRecord struct {
@@ -34,6 +37,7 @@ type gateDecisionRecord struct {
 	expires  time.Time
 	size     int
 	node     *list.Element
+	ordinary *list.Element
 }
 
 func (service *GateService) rememberGateConnection(open domain.ProxyConnectionOpen, decision *domain.ProxyConnectionDecision) bool {
@@ -72,7 +76,8 @@ func (service *GateService) rememberGateConnection(open domain.ProxyConnectionOp
 	copyOpen := open
 	copyTLS := *open.IsTLS
 	copyOpen.IsTLS = &copyTLS
-	service.gateConnections[open.ConnectionID] = gateConnectionRecord{open: copyOpen, sessionID: decision.SessionID, expires: time.Now().Add(gateConnectionTTL)}
+	web := service.gateConnections[open.ConnectionID].web
+	service.gateConnections[open.ConnectionID] = gateConnectionRecord{open: copyOpen, sessionID: decision.SessionID, action: decision.Action, expires: time.Now().Add(gateConnectionTTL), web: web}
 	return true
 }
 
@@ -92,24 +97,37 @@ func (service *GateService) gateConnection(id string) (domain.ProxyConnectionOpe
 }
 
 func (service *GateService) storeGateDecision(context domain.RequestContext, inspection domain.RequestInspectionResult, decision domain.RequestDecision) {
+	service.storeGateDecisionWithWeb(context, inspection, decision, nil)
+}
+
+func (service *GateService) storeGateDecisionWithWeb(context domain.RequestContext, inspection domain.RequestInspectionResult, decision domain.RequestDecision, web *domain.WebRequestEvidence) bool {
 	now := time.Now().UTC()
+	ttl := gateDecisionTTL
+	if inspection.Completed && len(inspection.Alerts) > 0 {
+		ttl = gateAlertTTL
+	}
 	evidence := domain.RequestGateEvidence{
-		EventID: decision.DecisionID, ObservedAt: now,
+		EventID: decision.DecisionID, ObservedAt: now, ExpiresAt: now.Add(ttl),
 		Context: context.Clone(), Inspection: inspection.Clone(), Decision: decision,
 		AlertCount: len(inspection.Alerts),
+		Web:        web.Clone(),
 	}
 	evidence.Context.Path, evidence.PathTruncated = truncateEvidenceText(evidence.Context.Path, 256)
-	if len(evidence.Inspection.Alerts) > 4 {
-		evidence.Inspection.Alerts = evidence.Inspection.Alerts[:4]
-		evidence.AlertsTruncated = true
-	}
 	for index := range evidence.Inspection.Alerts {
 		evidence.Inspection.Alerts[index].Message, _ = truncateEvidenceText(evidence.Inspection.Alerts[index].Message, 128)
 	}
 	service.gateMu.Lock()
+	if connection, exists := service.gateConnections[context.ConnectionID]; exists && now.Before(connection.expires) {
+		evidence.Connection = &domain.RequestGateConnection{
+			SourceIP: connection.open.SourceIP, SourcePort: connection.open.SourcePort,
+			DestinationIP: connection.open.OriginalIP, DestinationPort: connection.open.OriginalPort,
+			Protocol: connection.open.Protocol, TLSAction: connection.action,
+		}
+	}
 	if service.gateDecisions == nil {
 		service.gateDecisions = make(map[string]gateDecisionRecord)
 		service.gateDecisionOrder = list.New()
+		service.gateOrdinaryOrder = list.New()
 	}
 	limit := service.MaxDecisions
 	if limit <= 0 || limit > defaultGateDecisions {
@@ -123,22 +141,26 @@ func (service *GateService) storeGateDecision(context domain.RequestContext, ins
 	encoded, err := json.Marshal(evidence)
 	if err != nil || len(encoded) > maxBytes {
 		service.gateMu.Unlock()
-		return
+		return false
 	}
 	if prior, exists := service.gateDecisions[context.RequestID]; exists {
 		service.removeGateDecisionLocked(context.RequestID, prior)
 	}
+	service.expireGateDecisionsLocked(now)
 	for len(service.gateDecisions) >= limit || service.gateDecisionBytes+len(encoded) > maxBytes {
-		front := service.gateDecisionOrder.Front()
-		if front == nil {
+		id := service.gateEvictionCandidateLocked("")
+		if id == "" {
 			break
 		}
-		id := front.Value.(string)
 		service.removeGateDecisionLocked(id, service.gateDecisions[id])
 	}
 	service.gateSequence++
 	node := service.gateDecisionOrder.PushBack(context.RequestID)
-	service.gateDecisions[context.RequestID] = gateDecisionRecord{evidence: evidence, expires: now.Add(gateDecisionTTL), size: len(encoded), node: node}
+	var ordinary *list.Element
+	if ttl == gateDecisionTTL {
+		ordinary = service.gateOrdinaryOrder.PushBack(context.RequestID)
+	}
+	service.gateDecisions[context.RequestID] = gateDecisionRecord{evidence: evidence, expires: evidence.ExpiresAt, size: len(encoded), node: node, ordinary: ordinary}
 	service.gateDecisionBytes += len(encoded)
 	service.gateMu.Unlock()
 	service.Runtime.publish(domain.RuntimeEvent{
@@ -146,12 +168,53 @@ func (service *GateService) storeGateDecision(context domain.RequestContext, ins
 		EventID: decision.DecisionID, SessionID: decision.SessionID,
 		Timestamp: now, Generation: decision.ConfigGeneration, Reason: decision.ReasonCode,
 	})
+	return true
+}
+
+// Each class has a fixed TTL and insertion order. Routine heads expire first;
+// remaining expired alerts are then at the head of the shared FIFO. Reclaim
+// each expired node once instead of scanning a full store on every request.
+func (service *GateService) expireGateDecisionsLocked(now time.Time) {
+	for _, queue := range []*list.List{service.gateOrdinaryOrder, service.gateDecisionOrder} {
+		if queue == nil {
+			continue
+		}
+		for front := queue.Front(); front != nil; front = queue.Front() {
+			id := front.Value.(string)
+			record := service.gateDecisions[id]
+			if now.Before(record.expires) {
+				break
+			}
+			service.removeGateDecisionLocked(id, record)
+		}
+	}
+}
+
+// Prefer routine evidence under pressure. Both queues remain bounded by the
+// same record/byte limits; alerts can still be evicted before their TTL.
+func (service *GateService) gateEvictionCandidateLocked(except string) string {
+	for _, queue := range []*list.List{service.gateOrdinaryOrder, service.gateDecisionOrder} {
+		if queue == nil {
+			continue
+		}
+		front := queue.Front()
+		if front != nil && front.Value.(string) == except {
+			front = front.Next()
+		}
+		if front != nil {
+			return front.Value.(string)
+		}
+	}
+	return ""
 }
 
 func (service *GateService) removeGateDecisionLocked(id string, record gateDecisionRecord) {
 	delete(service.gateDecisions, id)
 	if record.node != nil {
 		service.gateDecisionOrder.Remove(record.node)
+	}
+	if record.ordinary != nil {
+		service.gateOrdinaryOrder.Remove(record.ordinary)
 	}
 	service.gateDecisionBytes -= record.size
 }
@@ -327,6 +390,7 @@ func (service *GateService) EvaluateRequest(ctx context.Context, input domain.Pr
 		service.storeGateDecision(request, input.Inspection, decision)
 		return decision, nil
 	}
+	validRuleset := input.Inspection.RulesetID == plan.RulesetID && service.gateRulesetMatches(fresh.ConfigGeneration, input.Inspection.RulesetHash)
 	if input.Inspection.ErrorCode == "GATE_REQUEST_MALFORMED" {
 		decision.Coverage = domain.RequestCoverageUnavailable
 		decision.HTTPStatus, decision.ReasonCode = 400, "GATE_REQUEST_MALFORMED"
@@ -336,7 +400,7 @@ func (service *GateService) EvaluateRequest(ctx context.Context, input domain.Pr
 		if plan.FailMode == domain.GateFailOpen && plan.EncodingAction == "ALLOW_PARTIAL" {
 			decision.Verdict, decision.HTTPStatus = domain.RequestAllow, 0
 		}
-	} else if input.Inspection.Completed && (input.Inspection.Coverage == domain.CoverageComplete || input.Inspection.Coverage == domain.RequestCoveragePartial) && input.Inspection.ErrorCode == "" && hasBlockingGateAlert(input.Inspection.Alerts, input.Inspection.RulesetID) {
+	} else if validRuleset && input.Inspection.Completed && (input.Inspection.Coverage == domain.CoverageComplete || input.Inspection.Coverage == domain.RequestCoveragePartial) && input.Inspection.ErrorCode == "" && hasBlockingGateAlert(input.Inspection.Alerts, input.Inspection.RulesetID) {
 		decision.Coverage = input.Inspection.Coverage
 		decision.HTTPStatus, decision.ReasonCode = 403, "GATE_SIGNATURE_BLOCK"
 	} else if request.Truncated || input.Inspection.ErrorCode == "GATE_DECOMPRESSION_LIMIT" {
@@ -348,7 +412,7 @@ func (service *GateService) EvaluateRequest(ctx context.Context, input domain.Pr
 		if plan.FailMode == domain.GateFailOpen && plan.OversizeAction == "ALLOW_PARTIAL" {
 			decision.Verdict, decision.HTTPStatus = domain.RequestAllow, 0
 		}
-	} else if input.Inspection.RulesetID != plan.RulesetID {
+	} else if !validRuleset {
 		decision.Coverage = domain.RequestCoverageUnavailable
 		decision.ReasonCode = "GATE_SENSOR_UNAVAILABLE"
 		failed := applyGateFailure(decision, plan.FailMode)
@@ -455,4 +519,14 @@ func stableInspectionFailure(code string) string {
 	default:
 		return "GATE_SENSOR_UNAVAILABLE"
 	}
+}
+
+// ActivationArtifacts is pinned by the dataplane generation. A recovered
+// detector cannot authorize a COMPLETE result from an older rule artifact.
+func (service *GateService) gateRulesetMatches(generation uint64, hash string) bool {
+	if service.ActivationArtifacts == nil {
+		return true
+	}
+	expected := service.ActivationArtifacts(generation).RulesetHash
+	return expected != "" && hash == expected
 }

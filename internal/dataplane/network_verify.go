@@ -162,7 +162,7 @@ func (r *NetworkReconciler) observe(ctx context.Context, target any, args ...str
 }
 
 func networkRouteMatches(want domain.Route, actual observedNetworkRoute, interfaces map[string]domain.Interface, family string) bool {
-	if actual.Type != "" && actual.Type != "unicast" {
+	if want.Blackhole != (actual.Type == "blackhole") || (!want.Blackhole && actual.Type != "" && actual.Type != "unicast") {
 		return false
 	}
 	destination := actual.Destination

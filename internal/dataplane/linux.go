@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kltngfw/ngfw/internal/domain"
+	"github.com/kltngfw/ngfw/internal/networkservices/resources"
 )
 
 var ErrIPObjectNotFound = errors.New("ip object not found")
@@ -65,12 +66,36 @@ type NetworkOperation struct {
 	InterfaceName  string
 	ParentName     string
 	VLANID         int
+	RouteClaim     *resources.RouteClaim
+	RouteMutation  *RouteMutation
+}
+
+// RouteMutation is compiler metadata, never part of Candidate/Running or the
+// matcher wire format. An ownership hook constructs argv from this intent.
+type RouteMutation struct {
+	Blackhole     bool
+	RouteID       string
+	Action        string // replace or del
+	Family        uint8
+	Prefix        string
+	Gateway       string
+	InterfaceName string
+	Metric        uint32
+}
+
+// NetworkOwnership is optional. The legacy constructor leaves it nil, so the
+// existing plan, command ordering and disabled path remain unchanged.
+type NetworkOwnership interface {
+	PreparePlan(context.Context, domain.Config, domain.Config, []NetworkOperation) ([]NetworkOperation, error)
 }
 
 // NetworkReconciler makes the managed interface/address/route state match a
 // desired configuration. It removes state recorded in the old snapshot before
 // adding the new state and restores the old snapshot when any command fails.
-type NetworkReconciler struct{ Runner IPCommandRunner }
+type NetworkReconciler struct {
+	Runner    IPCommandRunner
+	Ownership NetworkOwnership
+}
 
 func NewNetworkReconciler(runner IPCommandRunner) *NetworkReconciler {
 	return &NetworkReconciler{Runner: runner}
@@ -92,6 +117,12 @@ func (r *NetworkReconciler) Reconcile(ctx context.Context, previous, desired dom
 	plan, err := PlanNetwork(previous, desired)
 	if err != nil {
 		return err
+	}
+	if r.Ownership != nil {
+		plan, err = r.Ownership.PreparePlan(ctx, previous, desired, plan)
+		if err != nil {
+			return err
+		}
 	}
 	applyErr := r.applyPlan(ctx, plan)
 	if applyErr == nil {
@@ -206,7 +237,7 @@ func PlanNetwork(previous, desired domain.Config) ([]NetworkOperation, error) {
 			return nil, err
 		}
 		if _, exists := desiredRoutes[routeSignature(args)]; !exists {
-			operations = append(operations, command("remove route "+route.ID, true, args...))
+			operations = append(operations, routeCommand(route, previousInterfaces, "remove route "+route.ID, true, args))
 		}
 	}
 
@@ -279,13 +310,23 @@ func PlanNetwork(previous, desired domain.Config) ([]NetworkOperation, error) {
 		if err != nil {
 			return nil, err
 		}
-		operations = append(operations, command("apply route "+route.ID, false, args...))
+		operations = append(operations, routeCommand(route, desiredInterfaces, "apply route "+route.ID, false, args))
 	}
 	return operations, nil
 }
 
 func command(description string, ignoreNotFound bool, args ...string) NetworkOperation {
 	return NetworkOperation{Kind: OperationCommand, Description: description, Args: args, IgnoreNotFound: ignoreNotFound}
+}
+
+func routeCommand(route domain.Route, interfaces map[string]domain.Interface, description string, ignore bool, args []string) NetworkOperation {
+	op := command(description, ignore, args...)
+	family := uint8(4)
+	if args[0] == "-6" {
+		family = 6
+	}
+	op.RouteMutation = &RouteMutation{Blackhole: route.Blackhole, RouteID: route.ID, Action: args[2], Family: family, Prefix: route.DestinationCIDR, Gateway: route.Gateway, InterfaceName: interfaces[route.InterfaceID].SystemName, Metric: uint32(route.Metric)}
+	return op
 }
 
 func interfaceMap(config domain.Config) map[string]domain.Interface {
@@ -375,7 +416,11 @@ func routeArgs(action string, route domain.Route, interfaces map[string]domain.I
 	if ip, _, err := net.ParseCIDR(route.DestinationCIDR); err == nil && ip.To4() == nil {
 		family = "-6"
 	}
-	args := []string{family, "route", action, route.DestinationCIDR}
+	args := []string{family, "route", action}
+	if route.Blackhole {
+		args = append(args, "blackhole")
+	}
+	args = append(args, route.DestinationCIDR)
 	if route.Gateway != "" {
 		args = append(args, "via", route.Gateway)
 	}

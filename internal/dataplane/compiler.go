@@ -14,6 +14,9 @@ import (
 // CompileRuleset renders the complete M1 nftables table. NftRunner validates
 // and applies the returned script as one nftables transaction.
 func CompileRuleset(config domain.Config) (string, error) {
+	if domain.UsesProtection(config) {
+		return "", domain.ErrProtectionUnsupported
+	}
 	zoneIfaces := buildZoneInterfaces(config)
 	if errs := validateForRender(config, zoneIfaces); len(errs) > 0 {
 		return "", fmt.Errorf("cannot compile dataplane: %s", strings.Join(errs, "; "))
@@ -119,6 +122,12 @@ func renderPolicyRules(policy domain.SecurityPolicy, zoneIfaces map[string][]str
 		return nil, fmt.Errorf("policy %s: %w", policy.ID, err)
 	}
 
+	if policy.SourcePort != "" {
+		if _, err := domain.SourceRange(policy.SourcePort); err != nil {
+			return nil, err
+		}
+		base = append(base, "th sport "+policy.SourcePort)
+	}
 	services := policy.Services
 	if len(services) == 0 {
 		services = []string{""}
@@ -357,7 +366,11 @@ func validateForRender(config domain.Config, zoneIfaces map[string][]string) []s
 			errs = append(errs, fmt.Sprintf("interface %s has unsafe system name %q", iface.ID, iface.SystemName))
 		}
 	}
+	nets := domain.ZoneNetworks(config)
 	for _, policy := range config.Policies {
+		if e := policy.ValidateSelectors(nets); e != nil {
+			errs = append(errs, e.Error())
+		}
 		if !policy.Enabled {
 			continue
 		}

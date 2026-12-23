@@ -12,31 +12,47 @@ import (
 	"github.com/kltngfw/ngfw/internal/domain"
 )
 
-const ActivationSnapshotSchema = 3
+const (
+	ActivationSnapshotSchema           = 4
+	ProtectionActivationSnapshotSchema = 5
+	repairedActivationSnapshotSchema   = 3
+)
 
 // ActivationSnapshot is the immutable compiler input and output identity for
 // one Linux dataplane generation.  Keeping the previous snapshot in the
 // activation journal prevents rollback from accidentally compiling the old
 // Config with the target generation's epoch, zone slots, or inspection plan.
 type ActivationSnapshot struct {
-	Schema            int                          `json:"schema"`
-	Config            domain.Config                `json:"config"`
-	Generation        uint64                       `json:"generation"`
-	M2Options         M2CompileOptions             `json:"m2_options"`
-	InspectionPlan    InspectionPlan               `json:"inspection_plan"`
-	UsesM3            bool                         `json:"uses_m3"`
-	ArtifactHash      string                       `json:"artifact_hash"`
-	StaticRulesetHash string                       `json:"static_ruleset_hash"`
-	ProxyPlan         *ProxySelectionPlan          `json:"proxy_plan,omitempty"`
-	ProxyArtifacts    *domain.RequestGateArtifacts `json:"proxy_artifacts,omitempty"`
-	ProxyRoute        *TPROXYRoutePlan             `json:"proxy_route,omitempty"`
+	WebArtifacts        *domain.WebKernelReceipt     `json:"web_artifacts,omitempty"`
+	Schema              int                          `json:"schema"`
+	Config              domain.Config                `json:"config"`
+	Generation          uint64                       `json:"generation"`
+	M2Options           M2CompileOptions             `json:"m2_options"`
+	InspectionPlan      InspectionPlan               `json:"inspection_plan"`
+	UsesM3              bool                         `json:"uses_m3"`
+	ArtifactHash        string                       `json:"artifact_hash"`
+	StaticRulesetHash   string                       `json:"static_ruleset_hash"`
+	ProxyPlan           *ProxySelectionPlan          `json:"proxy_plan,omitempty"`
+	ProxyArtifacts      *domain.RequestGateArtifacts `json:"proxy_artifacts,omitempty"`
+	ProxyRoute          *TPROXYRoutePlan             `json:"proxy_route,omitempty"`
+	AdmissionPlan       *AdmissionPlan               `json:"admission_plan,omitempty"`
+	InspectionAdmission *InspectionPlacementSnapshot `json:"inspection_admission,omitempty"`
 }
 
 // PrepareM3Activation compiles all policy and inspection selection state
 // before any kernel mutation.  It is valid for an inspection-OFF target too;
 // the resulting empty inspection chain is what removes a previous M3 selector.
 func PrepareM3Activation(value domain.Config, generation uint64, options M2CompileOptions) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
-	program, err := connectivity.CompileForCapabilities(value, generation, connectivity.Capabilities{Inspection: true, RequestGate: true})
+	return prepareActivation(value, generation, options, false, ActivationSnapshotSchema)
+}
+
+// PrepareNetworkServicesActivation is an explicit coordinator-only compiler
+// entry point. Public/legacy activation remains gated until T08 assembly.
+func PrepareNetworkServicesActivation(value domain.Config, generation uint64, options M2CompileOptions) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
+	return prepareActivation(value, generation, options, true, ActivationSnapshotSchema)
+}
+func prepareActivation(value domain.Config, generation uint64, options M2CompileOptions, networkServices bool, schema int) (ActivationSnapshot, connectivity.Program, RulesetBundle, error) {
+	program, err := connectivity.CompileForCapabilities(value, generation, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: networkServices})
 	if err != nil {
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
 	}
@@ -51,9 +67,9 @@ func PrepareM3Activation(value domain.Config, generation uint64, options M2Compi
 	usesM3 := domain.UsesM3(value)
 	var bundle RulesetBundle
 	if usesM3 {
-		bundle, err = CompileM3Bundle(value, options, plan)
+		bundle, err = compileM3BundleForSchema(value, options, plan, schema)
 	} else {
-		bundle, err = compileRollbackBundle(value, options, generation, false)
+		bundle, err = compileRollbackBundle(value, options, generation, schema)
 	}
 	if err != nil {
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
@@ -63,7 +79,7 @@ func PrepareM3Activation(value domain.Config, generation uint64, options M2Compi
 		return ActivationSnapshot{}, connectivity.Program{}, RulesetBundle{}, err
 	}
 	snapshot := ActivationSnapshot{
-		Schema:         ActivationSnapshotSchema,
+		Schema:         schema,
 		Config:         configCopy,
 		Generation:     generation,
 		M2Options:      options.Clone(),
@@ -94,7 +110,20 @@ func PrepareM3Activation(value domain.Config, generation uint64, options M2Compi
 // exact static bundle represented by the snapshot.  A corrupt/stale journal is
 // rejected before network or nftables state is touched.
 func CompileActivationSnapshot(snapshot ActivationSnapshot) (RulesetBundle, error) {
-	if snapshot.Schema != ActivationSnapshotSchema && snapshot.Schema != 1 && snapshot.Schema != 2 {
+	if pin := snapshot.WebArtifacts; pin != nil {
+		if !snapshotUsesM4(&snapshot) || !domain.UsesWebInspection(snapshot.Config) || snapshot.ProxyArtifacts != nil || !validWebSelectorPin(*pin, *snapshot.ProxyPlan) {
+			return RulesetBundle{}, errors.New("invalid web selector identity in activation snapshot")
+		}
+	}
+	if snapshot.Schema != ComposedAdmissionActivationSnapshotSchema && snapshot.InspectionAdmission != nil {
+		return RulesetBundle{}, errors.New("inspection admission requires schema 6")
+	}
+	if snapshot.Schema != ProtectionActivationSnapshotSchema && snapshot.Schema != ComposedAdmissionActivationSnapshotSchema && (domain.UsesProtection(snapshot.Config) || snapshot.AdmissionPlan != nil) {
+		return RulesetBundle{}, errors.New("PROTECTION_UNSUPPORTED: snapshot requires an uninstalled protection backend")
+	}
+	switch snapshot.Schema {
+	case 1, 2, repairedActivationSnapshotSchema, ActivationSnapshotSchema, ProtectionActivationSnapshotSchema, ComposedAdmissionActivationSnapshotSchema:
+	default:
 		return RulesetBundle{}, fmt.Errorf("unsupported activation snapshot schema %d", snapshot.Schema)
 	}
 	expectedArtifact, err := activationArtifactHash(snapshot)
@@ -104,11 +133,31 @@ func CompileActivationSnapshot(snapshot ActivationSnapshot) (RulesetBundle, erro
 	if snapshot.ArtifactHash == "" || snapshot.ArtifactHash != expectedArtifact {
 		return RulesetBundle{}, errors.New("activation snapshot artifact hash mismatch")
 	}
+	compilerConfig := snapshot.Config
+	if snapshot.Schema == ComposedAdmissionActivationSnapshotSchema {
+		if snapshot.InspectionAdmission == nil || snapshot.AdmissionPlan != nil || snapshot.InspectionAdmission.Generation != snapshot.Generation {
+			return RulesetBundle{}, errors.New("invalid composed admission snapshot")
+		}
+		compilerConfig = admissionLegacyProjection(snapshot.Config)
+	}
+	if snapshot.Schema == ProtectionActivationSnapshotSchema {
+		if snapshot.AdmissionPlan == nil {
+			return RulesetBundle{}, errors.New("protection snapshot lacks admission plan")
+		}
+		expected, err := CompileAdmissionPlan(snapshot.Config, snapshot.Generation, snapshot.AdmissionPlan.Reservation)
+		if err != nil {
+			return RulesetBundle{}, err
+		}
+		if expected == nil || expected.Digest != snapshot.AdmissionPlan.Digest || snapshot.AdmissionPlan.digest() != expected.Digest {
+			return RulesetBundle{}, errors.New("protection snapshot plan differs from configuration or generation")
+		}
+		compilerConfig = admissionLegacyProjection(snapshot.Config)
+	}
 	var bundle RulesetBundle
 	if snapshot.UsesM3 {
-		bundle, err = CompileM3Bundle(snapshot.Config, snapshot.M2Options, snapshot.InspectionPlan)
+		bundle, err = compileM3BundleForSchema(compilerConfig, snapshot.M2Options, snapshot.InspectionPlan, snapshot.Schema)
 	} else {
-		bundle, err = compileRollbackBundle(snapshot.Config, snapshot.M2Options, snapshot.Generation, false)
+		bundle, err = compileRollbackBundle(compilerConfig, snapshot.M2Options, snapshot.Generation, snapshot.Schema)
 	}
 	if err != nil {
 		return RulesetBundle{}, err
@@ -124,24 +173,63 @@ func CompileActivationSnapshot(snapshot ActivationSnapshot) (RulesetBundle, erro
 		} else if snapshot.ProxyRoute != nil {
 			return RulesetBundle{}, errors.New("disabled proxy snapshot contains policy routing")
 		}
-		bundle, err = withM4Bundle(bundle, snapshot.Config, *snapshot.ProxyPlan)
+		bundle, err = withM4Bundle(bundle, compilerConfig, *snapshot.ProxyPlan)
 		if err != nil {
 			return RulesetBundle{}, err
 		}
 	} else if domain.UsesM4(snapshot.Config) {
 		return RulesetBundle{}, errors.New("legacy activation snapshot cannot enable M4")
 	}
-	if snapshot.Schema < 3 {
+	if snapshot.Schema < repairedActivationSnapshotSchema {
 		bundle.InspectionSchema = legacyInspectionSchemaScript()
 		bundle.PolicyTransaction = strings.ReplaceAll(bundle.PolicyTransaction,
 			"meta l4proto { tcp, udp } ct id vmap @app_denied_v4\n",
 			"meta l4proto { tcp, udp } ct zone . ct id . ct original ip saddr . ct original proto-src . ct original ip daddr . ct original proto-dst . meta l4proto @app_denied_v4 drop\n")
+	}
+	if snapshot.AdmissionPlan != nil {
+		if _, err := RenderAdmissionTable(*snapshot.AdmissionPlan); err != nil {
+			return RulesetBundle{}, err
+		}
+		plan := snapshot.AdmissionPlan.Clone()
+		bundle.AdmissionPlan = &plan
+	}
+	if snapshot.InspectionAdmission != nil {
+		s := *snapshot.InspectionAdmission
+		s.Reservation = cloneAdmissionReservation(s.Reservation)
+		p, err := compileAdmissionComposition(snapshot.Config, snapshot.Generation, s.Reservation, s.Priority, s.Proof, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: domain.UsesNetworkServices(snapshot.Config)})
+		if err != nil {
+			return RulesetBundle{}, err
+		}
+		if p == nil {
+			return RulesetBundle{}, errors.New("composed admission snapshot has no rules")
+		}
+		table, err := p.Render()
+		if err != nil {
+			return RulesetBundle{}, err
+		}
+		cfg, err := cloneActivationConfig(snapshot.Config)
+		if err != nil {
+			return RulesetBundle{}, err
+		}
+		bundle.ComposedAdmission = &ComposedAdmissionArtifact{Config: cfg, Placement: s, TableHash: sha256Hex([]byte(table))}
+		if _, err := bundle.ComposedAdmission.Compile(); err != nil {
+			return RulesetBundle{}, err
+		}
 	}
 	expectedRules, err := rulesetBundleHash(bundle)
 	if err != nil {
 		return RulesetBundle{}, err
 	}
 	if snapshot.StaticRulesetHash == "" || snapshot.StaticRulesetHash != expectedRules {
+		// Authenticate the exact historical port-only Squid selector. Old
+		// journals remain readable, while new compilations target loopback.
+		if snapshot.StaticRulesetHash != "" && domain.UsesWebInspection(snapshot.Config) {
+			legacy := bundle
+			legacy.PolicyTransaction = strings.ReplaceAll(legacy.PolicyTransaction, "tproxy ip to 127.0.0.1:", "tproxy ip to :")
+			if legacyHash, e := rulesetBundleHash(legacy); e == nil && legacyHash == snapshot.StaticRulesetHash {
+				return legacy, nil
+			}
+		}
 		return RulesetBundle{}, errors.New("activation snapshot static ruleset hash mismatch")
 	}
 	return bundle, nil
@@ -154,12 +242,17 @@ func upgradeActivationSnapshot(snapshot ActivationSnapshot) (ActivationSnapshot,
 	if _, err := CompileActivationSnapshot(snapshot); err != nil {
 		return ActivationSnapshot{}, err
 	}
-	if snapshot.Schema == ActivationSnapshotSchema {
+	if snapshot.Schema >= repairedActivationSnapshotSchema {
 		return cloneActivationSnapshot(snapshot), nil
 	}
-	next, _, _, err := PrepareM3Activation(snapshot.Config, snapshot.Generation, snapshot.M2Options)
+	next, _, _, err := prepareActivation(snapshot.Config, snapshot.Generation, snapshot.M2Options,
+		domain.UsesNetworkServices(snapshot.Config), repairedActivationSnapshotSchema)
 	if err != nil {
 		return ActivationSnapshot{}, err
+	}
+	if snapshot.WebArtifacts != nil {
+		copy := *snapshot.WebArtifacts
+		next.WebArtifacts = &copy
 	}
 	if snapshot.ProxyArtifacts != nil {
 		copy := *snapshot.ProxyArtifacts
@@ -170,6 +263,11 @@ func upgradeActivationSnapshot(snapshot ActivationSnapshot) (ActivationSnapshot,
 }
 
 func cloneActivationSnapshot(value ActivationSnapshot) ActivationSnapshot {
+	if value.InspectionAdmission != nil {
+		copy := *value.InspectionAdmission
+		copy.Reservation = cloneAdmissionReservation(copy.Reservation)
+		value.InspectionAdmission = &copy
+	}
 	if configCopy, err := cloneActivationConfig(value.Config); err == nil {
 		value.Config = configCopy
 	}
@@ -179,6 +277,10 @@ func cloneActivationSnapshot(value ActivationSnapshot) ActivationSnapshot {
 		plan := value.ProxyPlan.Clone()
 		value.ProxyPlan = &plan
 	}
+	if value.WebArtifacts != nil {
+		copy := *value.WebArtifacts
+		value.WebArtifacts = &copy
+	}
 	if value.ProxyArtifacts != nil {
 		artifacts := *value.ProxyArtifacts
 		value.ProxyArtifacts = &artifacts
@@ -186,6 +288,10 @@ func cloneActivationSnapshot(value ActivationSnapshot) ActivationSnapshot {
 	if value.ProxyRoute != nil {
 		route := *value.ProxyRoute
 		value.ProxyRoute = &route
+	}
+	if value.AdmissionPlan != nil {
+		plan := value.AdmissionPlan.Clone()
+		value.AdmissionPlan = &plan
 	}
 	return value
 }

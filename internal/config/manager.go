@@ -29,6 +29,7 @@ type Validator struct{}
 var linuxInterfaceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
 
 func (Validator) Validate(c domain.Config) []string {
+	policyNets := domain.ZoneNetworks(c)
 	var errs []string
 	ids := map[string]bool{}
 	zoneIDs := map[string]bool{}
@@ -138,7 +139,13 @@ func (Validator) Validate(c domain.Config) []string {
 		if r.InterfaceID != "" && !ifaceIDs[r.InterfaceID] {
 			errs = append(errs, "route "+r.ID+" references unknown interface")
 		}
-		if r.Enabled && r.InterfaceID == "" && r.Gateway == "" {
+		if r.Monitor && net.ParseIP(r.MonitorIP) == nil {
+			errs = append(errs, "route "+r.ID+" requires a valid monitor IP")
+		}
+		if r.Blackhole && (r.InterfaceID != "" || r.Gateway != "") {
+			errs = append(errs, "blackhole route cannot have a gateway or interface")
+		}
+		if r.Enabled && !r.Blackhole && r.InterfaceID == "" && r.Gateway == "" {
 			errs = append(errs, "enabled route "+r.ID+" requires interface_id or gateway")
 		}
 		if r.Metric < 0 {
@@ -274,6 +281,9 @@ func (Validator) Validate(c domain.Config) []string {
 				errs = append(errs, "enabled policy "+p.ID+" zone "+z+" has no interface")
 			}
 		}
+		if err := p.ValidateSelectors(policyNets); err != nil {
+			errs = append(errs, "policy "+p.ID+": "+err.Error())
+		}
 		for _, address := range append(append([]string{}, p.SourceAddresses...), p.DestinationAddresses...) {
 			if err := validateIPv4AddressOrCIDR(address); err != nil {
 				errs = append(errs, "policy "+p.ID+": "+err.Error())
@@ -315,6 +325,10 @@ func (Validator) Validate(c domain.Config) []string {
 	}
 	errs = append(errs, ValidateInspection(c)...)
 	errs = append(errs, ValidateRequestGate(c)...)
+	errs = append(errs, ValidateProtection(c)...)
+	for _, issue := range ValidateNetworkServices(c) {
+		errs = append(errs, issue.String())
+	}
 	return errs
 }
 
@@ -911,6 +925,8 @@ func incrementVersion(current uint64) (uint64, error) {
 
 func cloneConfig(value domain.Config) domain.Config {
 	clone := value
+	clone.Protection = domain.CloneProtectionConfig(value.Protection)
+	clone.NetworkServices = domain.CloneNetworkServices(value.NetworkServices)
 	clone.Interfaces = append([]domain.Interface(nil), value.Interfaces...)
 	for index := range clone.Interfaces {
 		clone.Interfaces[index].IPv4Addresses = append([]string(nil), value.Interfaces[index].IPv4Addresses...)
@@ -944,6 +960,7 @@ func cloneConfig(value domain.Config) domain.Config {
 	}
 	if value.RequestGate != nil {
 		gate := *value.RequestGate
+		gate.WebInspection = domain.CloneWebConfig(value.RequestGate.WebInspection)
 		clone.RequestGate = &gate
 	}
 	clone.TLSExclusions = append([]domain.TLSExclusion(nil), value.TLSExclusions...)
@@ -953,6 +970,7 @@ func cloneConfig(value domain.Config) domain.Config {
 		clone.TLSExclusions[index].Ports = append([]int(nil), value.TLSExclusions[index].Ports...)
 	}
 	for index := range clone.Profiles {
+		clone.Profiles[index].FlowML = domain.CloneFlowMLProfile(value.Profiles[index].FlowML)
 		if value.Profiles[index].Inspection != nil {
 			inspection := *value.Profiles[index].Inspection
 			clone.Profiles[index].Inspection = &inspection
@@ -970,6 +988,8 @@ func (m *Manager) Export() map[string]any {
 	state, candidateChecksum, checkedChecksum, _ := m.candidateValidationLocked()
 	return map[string]any{
 		"running": cloneConfig(m.running), "candidate": cloneConfig(m.candidate), "version": m.version,
+		"protection_write":     map[string]any{"schema_version": 1, "candidate_digest": candidateChecksum, "protection_digest": ProtectionDigest(m.candidate)},
+		"web_write":            map[string]any{"schema_version": 1, "candidate_digest": candidateChecksum, "web_digest": WebInspectionDigest(m.candidate)},
 		"candidate_valid":      len(m.validator.Validate(m.candidate)) == 0,
 		"candidate_validation": map[string]any{"state": state, "candidate_checksum": candidateChecksum, "checked_checksum": checkedChecksum},
 	}

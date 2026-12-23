@@ -26,6 +26,7 @@ import (
 	"github.com/kltngfw/ngfw/internal/inspection"
 	"github.com/kltngfw/ngfw/internal/inspection/eve"
 	sensorpkg "github.com/kltngfw/ngfw/internal/inspection/sensor"
+	"github.com/kltngfw/ngfw/internal/runtimemetrics"
 	"github.com/kltngfw/ngfw/internal/session"
 )
 
@@ -59,10 +60,30 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	stopMetrics, metricsErr := runtimemetrics.Start(ctx, os.Getenv("NGFW_RUNTIME_METRICS_PATH"), func(err error) {
+		logger.Warn("runtime metrics export failed", "error", err)
+	})
+	if metricsErr != nil {
+		logger.Error("runtime metrics configuration failed", "error", metricsErr)
+		os.Exit(1)
+	}
+	defer stopMetrics()
 
 	network := dataplane.NewNetworkReconciler(dataplane.NewExecIPCommandRunner(os.Getenv("NGFW_IP_BINARY")))
 	nftables := dataplane.NewNftRunner(os.Getenv("NGFW_NFT_BINARY"))
+	if err := registerAdmissionDeployment(ctx, nftables, os.Getenv("NGFW_ADMISSION_MANIFEST")); err != nil {
+		logger.Error("Admission deployment validation failed", "error", err)
+		os.Exit(1)
+	}
 	forwarding := dataplane.NewSysctlForwarding()
+	if err := nftables.ConfigureAdmissionContinuity(filepath.Join(stateDir, "admission-continuity.json")); err != nil {
+		logger.Error("Admission continuity initialization failed", "error", err)
+		os.Exit(1)
+	}
+	if err := registerComposedAdmissionDeployment(ctx, nftables, os.Getenv("NGFW_ADMISSION_COMPOSED_MANIFEST"), filepath.Join(stateDir, "dataplane-applied.json")); err != nil {
+		logger.Error("composed Admission deployment validation failed", "error", err)
+		os.Exit(1)
+	}
 	controller, err := dataplane.NewController(network, nftables, forwarding, filepath.Join(stateDir, "dataplane-applied.json"))
 	if err != nil {
 		logger.Error("dataplane controller failed", "error", err)
@@ -104,7 +125,7 @@ func main() {
 		return controller.ApplyRuntimePrepared(applyContext, desired, options, targetGeneration)
 	}
 	generation := m.Version().Version
-	program, programErr := connectivity.CompileForCapabilities(m.Running(), generation, connectivity.Capabilities{Inspection: true, RequestGate: true})
+	program, programErr := compileStartupProgram(nftables, m.Running(), generation, connectivity.Capabilities{Inspection: true, RequestGate: true, NetworkServices: routingOptIn()})
 	if programErr != nil {
 		logger.Error("M2 connectivity program failed", "error", programErr)
 		os.Exit(1)
@@ -124,7 +145,14 @@ func main() {
 		runtimeLimits.MaxEventQueue = m.Running().MaxEventsQueue
 	}
 	runtimeEngine := engine.NewRuntime(source, program, m.Version().Version, runtimeLimits)
+	if os.Getenv("NGFW_NETWORK_NAMESPACE") == "" {
+		runtimeEngine.SetHostAddressSource(engine.SystemHostAddresses)
+	}
 	gateService := &engine.GateService{Runtime: runtimeEngine, Scope: flow.Scope{NetworkNamespace: os.Getenv("NGFW_NETWORK_NAMESPACE")}}
+	if os.Getenv("NGFW_WEB_AUDIT") == "1" {
+		gateService.WebAudit = engine.StartWebAuditLog()
+		defer gateService.WebAudit.Close()
+	}
 	gateService.RunningConfig = func() (domain.Config, uint64) {
 		before := m.Version().Version
 		value := m.Running()
@@ -137,6 +165,9 @@ func main() {
 	gateService.ActivationArtifacts = controller.M4Artifacts
 	controller.ProxyRouting = dataplane.TPROXYRouting{IP: dataplane.NewExecIPCommandRunner(os.Getenv("NGFW_IP_BINARY"))}
 	controller.PrepareProxy = gateService.PrepareGateRuntime
+	controller.PrepareWeb = gateService.PreparedWebSelector
+	gateService.RefreshWebKernel = controller.RefreshM4Readiness
+	gateService.WebKernelAcceptance = controller.WebKernelAcceptance
 	go controller.MonitorM4Readiness(ctx)
 	gateSocket := os.Getenv("NGFW_REQUEST_GATE_SOCKET")
 	if gateSocket == "" {
@@ -145,9 +176,16 @@ func main() {
 	gateErrors := make(chan error, 1)
 	gateServer := gateipc.NewServer(gateService)
 	gateServer.SocketGroup = "ngfw-proxy"
+	webGateErrors, webGateErr := startWebGateTransport(ctx, gateService, os.Getenv("NGFW_WEB_GATE_SOCKET"), gateSocket)
+	if webGateErr != nil {
+		logger.Error("web-gate v2 transport configuration rejected", "error", webGateErr)
+	}
 	go func() { gateErrors <- gateServer.ServeUnix(ctx, gateSocket) }()
 	finalizeActivation := func(finalizeContext context.Context, value domain.Config, generation uint64) error {
-		if domain.UsesM4(value) {
+		if domain.RequiresWebRuntime(value) {
+			return controller.FinalizeActivation(finalizeContext, value, generation)
+		}
+		if domain.UsesM4(value) && domain.EffectiveWebBackend(value) == domain.WebBackendLegacy {
 			if err := gateService.ConfirmGatePreparation(generation); err != nil {
 				return err
 			}
@@ -158,14 +196,108 @@ func main() {
 		gateService.CompleteGatePreparation()
 		return nil
 	}
-	startupContext, cancelStartup := context.WithTimeout(ctx, 60*time.Second)
+	service := engine.NewRuntimeServiceAdapter(runtimeEngine, m, nil)
+	service.Gate = gateService
+	webOwner, webInstallErr := installWebActivation(os.Getenv("NGFW_WEB_DEPLOYMENT_MANIFEST"), stateDir, os.Getenv("NGFW_WEB_GATE_SOCKET"), service)
+	if webInstallErr != nil {
+		logger.Error("web inspection deployment unavailable", "error", webInstallErr)
+	}
+	if webOwner != nil {
+		defer func() {
+			if err := shutdownWebActivation(webOwner); err != nil {
+				logger.Error("web inspection cleanup incomplete", "error", err)
+			}
+		}()
+	}
+
+	startupBudget := 60 * time.Second
+	if routingOptIn() {
+		startupBudget = 180 * time.Second
+	}
+	startupContext, cancelStartup := context.WithTimeout(ctx, startupBudget)
+	routingServices, routingErr := newRoutingServices(startupContext, routingOptIn(), stateDir, m, network, controller, compileOptions, applyDataplane, finalizeActivation)
+	if routingErr != nil {
+		cancelStartup()
+		logger.Error("routing assembly unavailable; owned state was not changed", "error", routingErr)
+		os.Exit(1)
+	}
+	webRecoveredByRouting := false
+	rebindWeb := func(ctx context.Context, snap dataplane.ActivationSnapshot) (dataplane.ActivationSnapshot, error) {
+		if webOwner == nil || snap.WebArtifacts == nil || snap.Generation != program.Generation {
+			return dataplane.ActivationSnapshot{}, domain.ErrWebUnavailable
+		}
+		if _, err := dataplane.CompileActivationSnapshot(snap); err != nil {
+			return dataplane.ActivationSnapshot{}, err
+		}
+		if err := webOwner.Recover(ctx, m.Running(), program, *snap.WebArtifacts); err != nil {
+			return dataplane.ActivationSnapshot{}, err
+		}
+		fresh, err := controller.RebindWebSnapshot(ctx, snap)
+		webRecoveredByRouting = err == nil
+		return fresh, err
+	}
+	if routingServices != nil {
+		if routingServices.ha != nil {
+			go routingServices.ha.Run(ctx)
+			go func() {
+				if err := routingServices.ha.monitor.Run(ctx); err != nil && ctx.Err() == nil {
+					logger.Error("M5 VRRP observer stopped", "error", err)
+				}
+			}()
+		}
+		if err := validateInspectionArtifacts(m.Running()); err != nil {
+			cancelStartup()
+			logger.Error("M3 artifacts failed before routing recovery", "error", err)
+			os.Exit(1)
+		}
+		if err := routingServices.coordinator.RecoverWithWeb(startupContext, m.Running(), m.Version().Version, rebindWeb); err != nil {
+			cancelStartup()
+			logger.Error("routing startup recovery required", "error", err)
+			for cause, depth := errors.Unwrap(err), 0; cause != nil && depth < 8; cause, depth = errors.Unwrap(cause), depth+1 {
+				logger.Error("routing startup recovery cause", "depth", depth, "error", cause)
+			}
+			os.Exit(1)
+		}
+	}
 	startupGeneration := m.Version().Version
 	if err := validateInspectionArtifacts(m.Running()); err != nil {
 		cancelStartup()
 		logger.Error("running M3 configuration references unavailable or modified inspection artifacts", "error", err)
 		os.Exit(1)
 	}
-	if err := applyDataplane(startupContext, m.Running(), startupGeneration); err != nil {
+	startupApply := applyDataplane
+	if routingServices != nil {
+		startupApply = routingServices.coordinator.Apply
+	}
+	// Effective M5 is already reconciled from the exact persisted activation
+	// snapshot by outer recovery. Do not replace its epoch with a fresh compile.
+	if err := func() error {
+		if domain.RequiresWebRuntime(m.Running()) {
+			if webRecoveredByRouting {
+				return nil
+			}
+			if webOwner == nil || domain.UsesNetworkServices(m.Running()) {
+				return errors.New("web restoration requires the matching routing publication")
+			}
+			for _, previous := range controller.WebRecoveryCandidates(startupGeneration) {
+				if _, e := dataplane.CompileActivationSnapshot(previous); e != nil {
+					return e
+				}
+				if !webOwner.MatchesAccepted(m.Running(), *previous.WebArtifacts) {
+					continue
+				}
+				if e := webOwner.Recover(startupContext, m.Running(), program, *previous.WebArtifacts); e != nil {
+					return e
+				}
+				return controller.RestoreAcceptedWeb(startupContext, previous)
+			}
+			return domain.ErrWebConflict
+		}
+		if routingServices != nil && domain.UsesNetworkServices(m.Running()) {
+			return nil
+		}
+		return startupApply(startupContext, m.Running(), startupGeneration)
+	}(); err != nil {
 		cancelStartup()
 		logger.Error("startup dataplane reconciliation failed", "error", err)
 		os.Exit(1)
@@ -285,12 +417,41 @@ func main() {
 		}
 		return nil
 	}
-	startupInspectionErr := configureInspection(m.Running())
+	afterInspectionActivation := func(hookCtx context.Context, value domain.Config, generation uint64) error {
+		if err := configureInspection(value); err != nil {
+			return err
+		}
+		if domain.RequiresWebRuntime(value) {
+			controller.RefreshM4Readiness(hookCtx)
+		}
+		return gateService.AfterActivateWeb(hookCtx, value, generation)
+	}
+	startupInspectionErr := afterInspectionActivation(ctx, m.Running(), m.Version().Version)
 	if startupInspectionErr != nil {
 		logger.Warn("inspection runtime configuration failed", "error", startupInspectionErr)
+		if routingServices != nil && domain.UsesNetworkServices(m.Running()) {
+			fenceCtx, cancelFence := context.WithTimeout(context.Background(), 10*time.Second)
+			fenceErr := routingServices.coordinator.FencePublished(fenceCtx)
+			cancelFence()
+			logger.Error("routing startup remains fenced until inspection lifecycle recovers", "error", fenceErr)
+			os.Exit(1)
+		}
 	} else {
 		finalizeContext, finalizeCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if finalizeErr := finalizeActivation(finalizeContext, m.Running(), m.Version().Version); finalizeErr != nil {
+		startupFinalize := finalizeActivation
+		if routingServices != nil {
+			startupFinalize = routingServices.coordinator.Finalize
+		}
+		if domain.RequiresWebRuntime(m.Running()) && webOwner != nil {
+			outer := startupFinalize
+			startupFinalize = func(ctx context.Context, c domain.Config, g uint64) error {
+				if e := gateService.FinalizeWebGeneration(ctx, c, g, stateDir, outer); e != nil {
+					return e
+				}
+				return webOwner.Finish(c, g)
+			}
+		}
+		if finalizeErr := startupFinalize(finalizeContext, m.Running(), m.Version().Version); finalizeErr != nil {
 			logger.Warn("startup activation journal remains pending", "error", finalizeErr)
 		}
 		finalizeCancel()
@@ -312,8 +473,15 @@ func main() {
 		}
 		inspectionMu.Unlock()
 	}()
-	service := engine.NewRuntimeServiceAdapter(runtimeEngine, m, nil)
-	service.Gate = gateService
+
+	if _, registered := nftables.AdmissionReservation(); registered {
+		if err := service.InstallAdmissionRuntime(controller, nftables); err != nil {
+			logger.Error("Admission runtime installation failed", "error", err)
+			os.Exit(1)
+		}
+		go service.RunAdmission(ctx)
+	}
+
 	service.CacheOptions = controller.CurrentM2CacheOptions
 	service.ApplyGeneration = func(ctx context.Context, desired domain.Config, generation uint64) error {
 		err := applyDataplane(ctx, desired, generation)
@@ -343,8 +511,21 @@ func main() {
 		}
 		return result
 	}
-	service.AfterActivate = func(_ context.Context, value domain.Config, _ uint64) error { return configureInspection(value) }
-	go monitorNetwork(ctx, controller, logger)
+	service.AfterActivate = afterInspectionActivation
+	if routingServices != nil {
+		service.NetworkServices = routingServices.reads
+		if err := service.InstallRoutingCoordinator(routingServices.coordinator); err != nil {
+			logger.Error("routing service installation failed", "error", err)
+			os.Exit(1)
+		}
+		go routingServices.coordinator.RunRoutingStatus(ctx, routingServices.reads.Cache)
+		go routingServices.coordinator.RunRoutingReconcile(ctx)
+		go monitorNetwork(ctx, controller, logger, func(ctx context.Context) (bool, error) {
+			return routingServices.coordinator.MaintainNetwork(ctx, controller.MaintainNetwork)
+		})
+	} else {
+		go monitorNetwork(ctx, controller, logger)
+	}
 	ipcServer := engineipc.NewRuntimeServer(engineipc.DefaultSocketPath(stateDir), service)
 	ipcErrors := make(chan error, 1)
 	go func() { ipcErrors <- ipcServer.Serve(ctx) }()
@@ -369,6 +550,11 @@ func main() {
 				logger.Error("request-gate IPC stopped unexpectedly; M1/M2 forwarding remains active")
 			}
 			gateErrors = nil
+		case webErr := <-webGateErrors:
+			if ctx.Err() == nil {
+				logger.Error("web-gate v2 transport unavailable", "error", webErr)
+			}
+			webGateErrors = nil
 		case now := <-ticker.C:
 			runtimeEngine.SweepBlocks(now)
 		}

@@ -1,0 +1,170 @@
+/* ENEL console. Keep preview-only pages on their existing theme. */
+.enel-header .enel-brand strong { letter-spacing: .075em; }
+.enel-header .enel-theme { border-radius: 5px; padding: 2px; gap: 2px; }
+.enel-header .enel-theme button { border-radius: 3px; font-weight: 500; }
+.enel-header .enel-theme button[aria-pressed=true] svg { color: rgb(var(--fw-warning)); }
+.fw-sidebar nav :is(a,button) { border-radius: 0 4px 4px 0; }
+.fw-sidebar nav .border-l-fw-accent {
+  background: color-mix(in srgb, rgb(var(--fw-accent)) 9%, rgb(var(--fw-nav)));
+  font-weight: 600;
+}
+.fw-sidebar nav :is(a,button), .enel-theme button { transition: background-color 100ms, color 100ms; }
+
+/* Include dialogs rendered by Radix outside the main element. */
+body:has(> .fw-shell > .fw-sidebar:is(
+  [data-page="/"], [data-page="/traffic-monitor"], [data-page="/firewall-rules"],
+  [data-page="/network/interfaces"], [data-page="/network/static-routes"],
+  [data-page="/alerts"], [data-page="/configuration"]
+)) {
+  --console-edge: color-mix(in srgb, var(--ui-text) 16%, var(--ui-panel));
+  --console-inset: color-mix(in srgb, var(--ui-text) 4%, var(--ui-panel));
+  --console-radius: 5px;
+  --console-shadow: 0 1px 3px rgb(0 0 0 / 6%);
+  --console-code: 12px/1.55 var(--ui-font-mono);
+  --console-focus: rgb(var(--fw-accent));
+
+  & .fw-main h1 { letter-spacing: -.025em; font-weight: 650; color: rgb(var(--fw-heading)); }
+  & .fw-main h1 + p { color: var(--ui-muted); font-size: 12px; margin-top: 3px; }
+  & .fw-main > main.p-6 { padding: 0; }
+  & :is(.fw-card,.zone-interface-group,.fw-main .overflow-x-auto.border) {
+    border-radius: var(--console-radius);
+    border-color: var(--console-edge);
+    background: var(--ui-panel);
+    box-shadow: var(--console-shadow);
+  }
+  & :is(.fw-card-header,.zone-group-heading) {
+    border-radius: 4px 4px 0 0;
+    padding: 11px 16px;
+    letter-spacing: -.012em;
+    background: var(--console-inset);
+  }
+  & .fw-main .text-2xl { font-size: 25px; font-weight: 600; letter-spacing: -.025em; }
+  & .fw-main [role=progressbar] { height: 7px; border-radius: 3px; background: var(--console-edge); }
+  & .recharts-default-tooltip { font-variant-numeric: tabular-nums; border-radius: 4px; }
+  & .fw-main table :is(th,td) { vertical-align: middle; border-color: var(--ui-row-line); }
+  & .fw-main table th { padding-block: 9px; font-size: 11px; letter-spacing: .045em; }
+  & .fw-main table:not(.rule-list) :is(th,td) { padding-inline: 14px; }
+  & .fw-main tbody tr:last-child td { border-bottom: 0; }
+  & .fw-main tbody tr:hover { background-color: rgb(var(--fw-hover)); }
+  & .fw-main td:last-child button:not([role=switch]) { border-radius: 4px; }
+  & .fw-main td:last-child button:enabled:hover { background-color: var(--console-edge); color: rgb(var(--fw-heading)); }
+  & .fw-main td:last-child button:enabled:hover:has(.lucide-trash-2) { color: rgb(var(--fw-danger)); }
+  & .fw-main .zone-interface-table th:last-child { width: 92px; }
+  & .zone-filter-tabs { gap: 8px; }
+  & .zone-filter-tabs button { padding-block: 9px; }
+  & .zone-interface-groups { gap: 12px; }
+  & .zone-tag { border-radius: 4px; background: color-mix(in srgb,var(--zone-color) 9%,transparent); border-color: color-mix(in srgb,var(--zone-color) 40%,transparent); }
+  & .zone-color-dot { width: 7px; height: 7px; }
+
+  /* Contain the absolute screen-reader status label inside the scrolling table. */
+  & .fw-main table.rule-list { position: relative; min-width: 1170px; }
+  & .fw-button.bg-primary { --primary: 44 100% 54%; --primary-foreground: 216 11% 9%; }
+  & .fw-main table.rule-list :is(th,td) { padding-block: 9px; }
+  & .fw-main table.rule-list th:nth-child(5) { width: 16%; }
+  & .fw-main table.rule-list th:nth-child(9) { width: 74px; }
+  & .rule-list td:nth-child(2) { font-weight: 600; line-height: 1.5; }
+  & .rule-list .rule-ip { font: var(--console-code); }
+  & .rule-list .rule-tags { justify-content: center; gap: 4px; }
+  & .rule-list :is(.zone-pill,.service-pill) {
+    border-radius: 4px;
+    line-height: 17px;
+    padding: 1px 7px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  & .rule-list .zone-pill { letter-spacing: .03em; }
+  & .rule-list .service-pill {
+    font-family: var(--ui-font-mono);
+    font-size: 11.5px;
+    background: var(--console-inset);
+    border-color: var(--console-edge);
+  }
+  & .rule-list button[role=switch] { vertical-align: middle; }
+  & .rule-grip { color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+  & .rule-grip:hover { color: rgb(var(--fw-heading)); }
+  & :is(.fw-button, .fw-dialog select, .fw-main select, input:not([type=checkbox],[type=radio],[type=file]),textarea,button[role=combobox]) {
+    border-radius: 4px;
+    transition: border-color 100ms, background-color 100ms, color 100ms;
+  }
+  & .fw-button { font-weight: 550; }
+  & :is(.fw-main,.fw-dialog) :is(input,select,textarea,button[role=combobox]):enabled:hover {
+    border-color: color-mix(in srgb,var(--ui-muted) 60%, var(--ui-line));
+  }
+  & :is(input,select,textarea,button,a):focus-visible { outline: 2px solid var(--console-focus); outline-offset: 2px; box-shadow: none; }
+  & .fw-dialog { border: 1px solid var(--console-edge); border-radius: 7px; box-shadow: 0 12px 42px rgb(0 0 0 / 24%); }
+  & .fw-dialog label { font-size: 12px; font-weight: 500; }
+  & .fw-dialog form.grid > label:has(> input:not([type=checkbox]), > select) {
+    display: grid;
+    grid-template-columns: minmax(110px, 30%) minmax(0,1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  & .fw-dialog form.grid > label > :is(input:not([type=checkbox]),select) {
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid rgb(var(--fw-input-border));
+    font-weight: 400;
+  }
+  & .fw-dialog input[type=checkbox] { vertical-align: middle; margin-right: 5px; }
+  & .fw-main textarea.configuration-json-editor { font: var(--console-code); line-height: 21px; padding: 14px 16px; tab-size: 2; }
+  /* Shared baselines and equal hit areas. */
+  & .fw-main {
+    --gutter: 14px;
+    --action-size: 28px;
+    --action-gap: 4px;
+  
+    & .fw-card-header, & .fw-card > .p-4 { padding-inline: var(--gutter); }
+    & .fw-card-header { justify-content: center; }
+    & .grid:has(> .fw-card .fw-card-header select) > .fw-card > .fw-card-header { min-height: 55px; }
+    & .fw-card-header select, & .fw-filters select, & select[aria-label="Engine"] {
+      height: 32px; padding-inline: 9px; border: 1px solid rgb(var(--fw-input-border));
+    }
+    & .fw-filters :is(input:not([type=checkbox]),button[role=combobox]),
+    & input[aria-label="Search alerts"], & .configuration-toolbar button { height: 32px; }
+    & .configuration-toolbar { gap: 8px; align-items: center; }
+    & .fw-card-header svg, & .fw-button svg { display: block; flex-shrink: 0; }
+    & table:not(.rule-list) th { text-align: left; }
+    & table:not(.zone-interface-table) tr > :last-child:not([colspan]) { text-align: center; }
+    & table:not(.zone-interface-table) td:last-child > .flex {
+      margin-inline: auto; justify-content: center; gap: var(--action-gap);
+    }
+    & table td:last-child > .flex > button { margin-inline: 0; }
+    & table td:last-child button:has(svg:only-child), & .zone-group-heading > button:not(.fw-button) {
+      display: inline-grid; place-items: center; vertical-align: middle;
+      width: var(--action-size); height: var(--action-size); padding: 0; flex: none;
+    }
+    & table td:last-child button svg, & .zone-group-heading button svg { width: 16px; height: 16px; }
+    & .zone-group-heading {
+      padding-inline: var(--gutter); column-gap: var(--action-gap); row-gap: 8px;
+    }
+    & .zone-group-heading .zone-tag { min-width: 88px; margin-right: 8px; }
+    & .zone-group-heading .fw-button { margin-right: 6px; }
+    & .zone-group-heading > button:enabled:not(.fw-button):hover { background: rgb(var(--fw-hover)); }
+    & .zone-interface-table td:last-child > .zone-row-actions {
+      display: flex; justify-content: flex-end; width: 100%; gap: var(--action-gap);
+    }
+    & .zone-interface-table :is(th,td):first-child { padding-left: var(--gutter); }
+    & .zone-interface-table th:first-child { text-indent: 16px; }
+    & .zone-interface-table td:nth-child(3) { font: var(--console-code); }
+    & .zone-interface-name { gap: 9px; }
+    & .rule-list :is(th,td):not(:nth-child(2)) { text-align: center; }
+    & .rule-list :is(th,td):nth-child(2) { text-align: left; padding-inline: 8px; }
+    & .rule-list td:nth-child(n+6) > .flex { justify-content: center; }
+    & .rule-list .rule-grip { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
+    & .rule-list :is(.zone-pill,.service-pill) { display: inline-flex; align-items: center; min-height: 21px; line-height: 17px; }
+    & .rule-list .rule-ip { margin-block: 0 4px; line-height: 21px; }
+    & .rule-list td:nth-child(9) button { display: inline-flex; vertical-align: middle; }
+    & .rule-list td:last-child > .flex { width: 100%; }
+  }
+}
+.fw-sidebar[data-page="/alerts"] + main td:is(:nth-child(2),:nth-child(3)),
+.fw-sidebar[data-page="/network/static-routes"] + main td:is(:nth-child(2),:nth-child(3)),
+.fw-sidebar[data-page="/traffic-monitor"] + main td:is(:nth-child(1),:nth-child(2),:nth-child(4)) {
+  font: var(--console-code);
+}
+:root[data-theme=light] body { --console-focus: #976100; }
+
+.enel-header :is(.enel-brand,.enel-header-actions,.enel-theme button),
+.fw-sidebar nav :is(a,button) { align-items: center; }
+.fw-sidebar nav :is(a,button) > svg:first-child { width: 16px; height: 16px; flex: none; }

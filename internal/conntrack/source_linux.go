@@ -4,6 +4,7 @@ package conntrack
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -118,8 +119,9 @@ func receiveConntrackEvents(ctx context.Context, networkNS, bootID string, sink 
 				sink.ReportLoss(Loss{Reason: decodeErr.Error(), Count: 1, At: time.Now().UTC()})
 				continue
 			}
-			if !sink.TryEnqueue(Event{Kind: kind, Record: record, Received: time.Now().UTC()}) {
-				sink.ReportLoss(Loss{Reason: "event sink queue full", Count: 1, At: time.Now().UTC()})
+			at := time.Now().UTC()
+			if !sink.TryEnqueue(Event{Kind: kind, Record: record, Received: at}) {
+				sink.ReportLoss(Loss{QueueRejected: true, Reason: "event sink queue full", Count: 1, At: at})
 			}
 		}
 	}
@@ -240,7 +242,9 @@ func recordFromFlow(f ct.Flow, presence Presence, networkNS, bootID string) (Rec
 	if f.ProtoInfo.TCP != nil {
 		state = tcpState(f.ProtoInfo.TCP.State)
 	}
-	return Record{Identity: identity, OriginalTuple: o, ReplyTuple: reply, PacketsOriginal: f.CountersOrig.Packets, BytesOriginal: f.CountersOrig.Bytes, PacketsReply: f.CountersReply.Packets, BytesReply: f.CountersReply.Bytes, Timeout: time.Duration(f.Timeout) * time.Second, KernelStart: start, TCPState: state, SeenReply: seenReply, Mark: f.Mark, Presence: presence, ObservedAt: time.Now().UTC()}, nil
+	// CTA_LABELS carries the kernel native-endian bitmap (four uint32 words).
+	proxyUpstream := len(f.Labels) == 16 && binary.NativeEndian.Uint32(f.Labels[12:16])&0x80000000 != 0
+	return Record{Identity: identity, OriginalTuple: o, ReplyTuple: reply, PacketsOriginal: f.CountersOrig.Packets, BytesOriginal: f.CountersOrig.Bytes, PacketsReply: f.CountersReply.Packets, BytesReply: f.CountersReply.Bytes, Timeout: time.Duration(f.Timeout) * time.Second, KernelStart: start, TCPState: state, SeenReply: seenReply, Mark: f.Mark, ProxyUpstream: proxyUpstream, Presence: presence, ObservedAt: time.Now().UTC()}, nil
 }
 
 func tupleFromCT(t ct.Tuple) (domain.Tuple, error) {

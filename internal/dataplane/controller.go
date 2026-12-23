@@ -38,6 +38,7 @@ type InspectionRuntimeCleaner interface {
 // dataplane changes. Calls are serialized so an API rollback cannot race an
 // in-progress apply.
 type Controller struct {
+	PrepareWeb func(context.Context, domain.Config, uint64) (domain.WebKernelReceipt, error)
 	// Configured once by the engine before startup reconciliation.
 	ProxyRouting          ProxyRoutingManager
 	PrepareProxy          func(context.Context, domain.Config, uint64) (domain.RequestGateArtifacts, error)
@@ -71,6 +72,17 @@ func (c *Controller) CurrentM2CacheOptions() (M2CompileOptions, uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.currentM2Options.Clone(), c.currentGeneration
+}
+
+// CurrentActivationSnapshot returns the exact accepted compiler identity for
+// the outer M5 journal. It never recompiles Config with a newer generation.
+func (c *Controller) CurrentActivationSnapshot() (ActivationSnapshot, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.currentSnapshot == nil {
+		return ActivationSnapshot{}, false
+	}
+	return cloneActivationSnapshot(*c.currentSnapshot), true
 }
 
 func NewController(network NetworkStateReconciler, rules RulesetApplier, forwarding ForwardingEnsurer, statePath string) (*Controller, error) {
@@ -146,6 +158,18 @@ func NewController(network NetworkStateReconciler, rules RulesetApplier, forward
 			controller.currentUsesM3 = snapshot.UsesM3
 		}
 	}
+	for _, snapshot := range []*ActivationSnapshot{controller.currentSnapshot, controller.recoverySnapshot} {
+		if snapshot != nil {
+			rebound, err := controller.rebindAdmissionSnapshot(*snapshot)
+			if err != nil {
+				return nil, err
+			}
+			*snapshot = rebound
+			if err := controller.requireAdmissionBackend(*snapshot); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return controller, nil
 }
 
@@ -175,7 +199,7 @@ func (c *Controller) ApplyM3(ctx context.Context, desired domain.Config, options
 	if !domain.UsesM3(desired) {
 		return errors.New("ApplyM3 requires an inspection-enabled configuration")
 	}
-	snapshot, _, _, err := PrepareM3Activation(desired, generation, options)
+	snapshot, _, _, err := c.prepareRuntimeSnapshot(desired, generation, options)
 	if err != nil {
 		return err
 	}
@@ -187,18 +211,18 @@ func (c *Controller) ApplyM3(ctx context.Context, desired domain.Config, options
 // atomically replaced with an empty inspection chain rather than being left
 // active after a downgrade or rollback.
 func (c *Controller) ApplyRuntime(ctx context.Context, desired domain.Config, options M2CompileOptions, generation uint64) error {
-	snapshot, _, _, err := PrepareM3Activation(desired, generation, options)
+	snapshot, _, _, err := c.prepareRuntimeSnapshot(desired, generation, options)
 	if err != nil {
 		return err
 	}
-	if domain.UsesM3(desired) || snapshotUsesM4(&snapshot) {
+	if domain.UsesM3(desired) || snapshotUsesM4(&snapshot) || snapshotHasAdmission(&snapshot) || c.hasRegisteredAdmission() {
 		return c.ApplySnapshot(ctx, snapshot)
 	}
 	// A fresh M1/M2 appliance keeps the proven M2 compiler/apply path and does
 	// not require an M3-capable nft schema. A downgrade from M3 uses the bundle
 	// once so the old inspection selectors are atomically emptied.
 	c.mu.Lock()
-	needsInspectionCleanup := c.currentUsesM3 || snapshotUsesM4(c.currentSnapshot) || snapshotUsesM4(c.recoverySnapshot) || (c.recoveryPending && (c.recoveryUsesM3 || c.currentUsesM3))
+	needsInspectionCleanup := c.currentUsesM3 || snapshotUsesM4(c.currentSnapshot) || snapshotUsesM4(c.recoverySnapshot) || snapshotHasAdmission(c.currentSnapshot) || snapshotHasAdmission(c.recoverySnapshot) || (c.recoveryPending && (c.recoveryUsesM3 || c.currentUsesM3))
 	c.mu.Unlock()
 	if needsInspectionCleanup {
 		return c.ApplySnapshot(ctx, snapshot)
@@ -235,6 +259,9 @@ func (c *Controller) ApplySnapshotPrepared(ctx context.Context, target Activatio
 }
 
 func (c *Controller) applySnapshot(ctx context.Context, target ActivationSnapshot, retainJournal bool) error {
+	if err := c.requireAdmissionBackend(target); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.validateRecoveryTarget(target.Config); err != nil {
@@ -245,6 +272,23 @@ func (c *Controller) applySnapshot(ctx context.Context, target ActivationSnapsho
 		return upgradeErr
 	}
 	target = upgraded
+	if target.InspectionAdmission != nil {
+		bundle, err := CompileActivationSnapshot(target)
+		if err != nil {
+			return err
+		}
+		backend, ok := c.rules.(ComposedAdmissionActivationBackend)
+		if !ok {
+			return domain.ErrProtectionUnsupported
+		}
+		if err := backend.PreflightComposedAdmission(ctx, bundle.ComposedAdmission); err != nil {
+			return err
+		}
+	} else if backend, ok := c.rules.(AdmissionActivationBackend); ok && c.hasRegisteredAdmission() {
+		if err := backend.PreflightAdmission(ctx, target.AdmissionPlan); err != nil {
+			return err
+		}
+	}
 	c.m4Runtime.Store(nil)
 	target = cloneActivationSnapshot(target)
 	desired := target.Config
@@ -407,12 +451,12 @@ func (c *Controller) ApplyRuntimePrepared(ctx context.Context, desired domain.Co
 			}
 		}
 	}
-	snapshot, _, _, err := PrepareM3Activation(desired, generation, options)
+	snapshot, _, _, err := c.prepareRuntimeSnapshot(desired, generation, options)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	needsM3Bundle := snapshot.UsesM3 || snapshotUsesM4(&snapshot) || snapshotUsesM4(c.currentSnapshot) || snapshotUsesM4(c.recoverySnapshot) || c.currentUsesM3 || c.currentSnapshot != nil && c.currentSnapshot.UsesM3 || c.recoveryPending && (c.recoveryUsesM3 || c.currentUsesM3)
+	needsM3Bundle := c.hasRegisteredAdmission() || snapshot.UsesM3 || snapshotUsesM4(&snapshot) || snapshotHasAdmission(&snapshot) || snapshotHasAdmission(c.currentSnapshot) || snapshotHasAdmission(c.recoverySnapshot) || snapshotUsesM4(c.currentSnapshot) || snapshotUsesM4(c.recoverySnapshot) || c.currentUsesM3 || c.currentSnapshot != nil && c.currentSnapshot.UsesM3 || c.recoveryPending && (c.recoveryUsesM3 || c.currentUsesM3)
 	c.mu.Unlock()
 	if !needsM3Bundle {
 		return c.ApplyRuntime(ctx, desired, options, generation)
@@ -423,6 +467,9 @@ func (c *Controller) ApplyRuntimePrepared(ctx context.Context, desired domain.Co
 // VerifyActivation checks the persisted compiler identity and kernel objects
 // without changing them.
 func (c *Controller) VerifyActivation(ctx context.Context, snapshot ActivationSnapshot) error {
+	if err := c.requireAdmissionBackend(snapshot); err != nil {
+		return err
+	}
 	networkVerifier, ok := c.network.(NetworkStateVerifier)
 	if !ok {
 		return errors.New("configured network adapter cannot verify activation")
@@ -441,6 +488,13 @@ func (c *Controller) VerifyActivation(ctx context.Context, snapshot ActivationSn
 		if err := c.ProxyRouting.Verify(ctx); err != nil {
 			return err
 		}
+	}
+	if !snapshot.UsesM3 && !snapshotUsesM4(&snapshot) && !snapshotHasAdmission(&snapshot) {
+		// A legacy M1/M2 apply has no inspection table. The stored bundle still
+		// contains the exact M3-OFF recovery script. Require only the tables
+		// that the running M1/M2 generation actually owns.
+		bundle.ExpectedObjects = []string{"inet/ngfw", "inet/ngfw_runtime"}
+		bundle.ProxySchema = ""
 	}
 	verifier, ok := c.rules.(interface {
 		VerifyBundle(context.Context, RulesetBundle) error
@@ -484,7 +538,7 @@ func (c *Controller) FinalizeActivation(ctx context.Context, expected domain.Con
 	if !exists || applied.Snapshot == nil || applied.Snapshot.ArtifactHash != c.currentSnapshot.ArtifactHash {
 		return errors.New("durable activation snapshot does not match prepared target")
 	}
-	if snapshotUsesM4(c.currentSnapshot) {
+	if snapshotUsesM4(c.currentSnapshot) || snapshotHasAdmission(c.currentSnapshot) || c.hasRegisteredAdmission() {
 		if err := c.VerifyActivation(ctx, *c.currentSnapshot); err != nil {
 			return fmt.Errorf("verify M4 before finalize: %w", err)
 		}
@@ -497,9 +551,9 @@ func (c *Controller) FinalizeActivation(ctx context.Context, expected domain.Con
 	return nil
 }
 
-func compileRollbackBundle(value domain.Config, options M2CompileOptions, generation uint64, useM3 bool) (RulesetBundle, error) {
-	if useM3 || domain.UsesM3(value) {
-		_, _, bundle, err := CompileM3(value, generation, options)
+func compileRollbackBundle(value domain.Config, options M2CompileOptions, generation uint64, schema int) (RulesetBundle, error) {
+	if domain.UsesM3(value) {
+		_, _, bundle, err := compileM3ForSchema(value, generation, options, schema)
 		return bundle, err
 	}
 	m2, err := CompileM2Ruleset(value, options)
@@ -507,7 +561,7 @@ func compileRollbackBundle(value domain.Config, options M2CompileOptions, genera
 		return RulesetBundle{}, err
 	}
 	runtime, policy := splitRuntimeTable(m2)
-	empty, _ := RenderInspectionRules(InspectionPlan{}, value)
+	empty, _ := renderInspectionRules(InspectionPlan{}, value, schema <= repairedActivationSnapshotSchema)
 	return RulesetBundle{RuntimeSchema: runtime, InspectionSchema: InspectionSchemaScript(), PolicyTransaction: policy + "\n" + empty}, nil
 }
 
@@ -607,6 +661,9 @@ func (c *Controller) apply(ctx context.Context, desired domain.Config, compiler 
 	}
 	if snapshotUsesM4(c.currentSnapshot) || snapshotUsesM4(c.recoverySnapshot) {
 		return ErrM4ActivationUnavailable
+	}
+	if snapshotHasAdmission(c.currentSnapshot) || snapshotHasAdmission(c.recoverySnapshot) {
+		return domain.ErrProtectionUnsupported
 	}
 
 	if validationErrors := (config.Validator{}).Validate(desired); len(validationErrors) > 0 {

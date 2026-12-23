@@ -2,8 +2,10 @@ package dataplane
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -65,9 +67,42 @@ func renderM4RuntimeGuards(value domain.Config, enabled bool) string {
 	return out.String()
 }
 
+// PreflightSnapshot binds M4's immutable installed artifact identity before an
+// outer routing WAL is written. It performs the existing read-only routing and
+// proxy handshake, without applying network/nft changes. The caller retires the
+// gate preparation on abort/finalization, just as in the legacy activation.
+func (c *Controller) PreflightSnapshot(ctx context.Context, target ActivationSnapshot) (ActivationSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	target = cloneActivationSnapshot(target)
+	if _, err := CompileActivationSnapshot(target); err != nil {
+		return ActivationSnapshot{}, err
+	}
+	if err := c.requireAdmissionBackend(target); err != nil {
+		return ActivationSnapshot{}, err
+	}
+	if backend, ok := c.rules.(AdmissionActivationBackend); ok && c.hasRegisteredAdmission() {
+		if err := backend.PreflightAdmission(ctx, target.AdmissionPlan); err != nil {
+			return ActivationSnapshot{}, err
+		}
+	}
+	if err := c.prepareM4(ctx, &target); err != nil {
+		return ActivationSnapshot{}, err
+	}
+	return target, nil
+}
+
 func (c *Controller) prepareM4(ctx context.Context, target *ActivationSnapshot) error {
 	if !snapshotUsesM4(target) {
 		return nil
+	}
+	// New schema support must not activate the legacy Suricata proxy under a
+	// Squid selector. Replaced by verified web preparation in WI-06.
+	if domain.UsesWebInspection(target.Config) {
+		return c.prepareWebSelector(ctx, target)
+	}
+	if target.WebArtifacts != nil || domain.EffectiveWebBackend(target.Config) != domain.WebBackendLegacy {
+		return domain.ErrWebUnavailable
 	}
 	if c.ProxyRouting == nil || c.PrepareProxy == nil {
 		return ErrM4ActivationUnavailable
@@ -110,13 +145,15 @@ func (c *Controller) prepareM4(ctx context.Context, target *ActivationSnapshot) 
 // ip/nft for each HTTP request. Every activation invalidates the observation
 // immediately; only verification of the published snapshot can restore it.
 type m4RuntimeIdentity struct {
+	web        *domain.WebKernelReceipt
+	observed   time.Time
 	generation uint64
 	artifacts  domain.RequestGateArtifacts
 }
 
 func (c *Controller) M4InterceptionReady(generation uint64) bool {
 	state := c.m4Runtime.Load()
-	return state != nil && generation != 0 && state.generation == generation
+	return state != nil && generation != 0 && state.generation == generation && (state.web == nil || time.Since(state.observed) < 3*time.Second)
 }
 
 func (c *Controller) M4Artifacts(generation uint64) domain.RequestGateArtifacts {
@@ -128,7 +165,7 @@ func (c *Controller) M4Artifacts(generation uint64) domain.RequestGateArtifacts 
 }
 
 func (c *Controller) refreshM4ReadinessLocked(parent context.Context) {
-	if c.prepared || c.recoveryPending || !snapshotUsesM4(c.currentSnapshot) || c.currentSnapshot.ProxyArtifacts == nil || c.ProxyRouting == nil {
+	if c.recoveryPending || !snapshotUsesM4(c.currentSnapshot) || (c.currentSnapshot.WebArtifacts == nil && (c.prepared || c.currentSnapshot.ProxyArtifacts == nil)) || c.ProxyRouting == nil {
 		c.m4Runtime.Store(nil)
 		return
 	}
@@ -138,15 +175,42 @@ func (c *Controller) refreshM4ReadinessLocked(parent context.Context) {
 		c.m4Runtime.Store(nil)
 		return
 	}
-	c.m4Runtime.Store(&m4RuntimeIdentity{generation: c.currentGeneration, artifacts: *c.currentSnapshot.ProxyArtifacts})
+	c.storeM4Readback(c.currentSnapshot)
 }
 
 func (c *Controller) RefreshM4Readiness(ctx context.Context) {
 	if !c.mu.TryLock() {
 		return
 	}
+	if c.recoveryPending || !snapshotUsesM4(c.currentSnapshot) || (c.currentSnapshot.WebArtifacts == nil && (c.prepared || c.currentSnapshot.ProxyArtifacts == nil)) || c.ProxyRouting == nil {
+		c.m4Runtime.Store(nil)
+		c.mu.Unlock()
+		return
+	}
+	// Kernel readback can take seconds. Holding the activation mutex here
+	// makes Admission's nonblocking telemetry mistake an ordinary health
+	// check for an unfinished commit, and can starve its counter sampling.
+	installed := c.currentSnapshot
+	snapshot := cloneActivationSnapshot(*installed)
+	generation := c.currentGeneration
+	c.mu.Unlock()
+	verifyCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	err := c.VerifyActivation(verifyCtx, snapshot)
+	cancel()
+	if !c.mu.TryLock() {
+		return
+	}
 	defer c.mu.Unlock()
-	c.refreshM4ReadinessLocked(ctx)
+	// An activation (including rollback to the same generation) replaces the
+	// immutable snapshot. Never publish a result for the old incarnation.
+	if c.currentSnapshot != installed || c.currentGeneration != generation || (c.prepared && snapshot.WebArtifacts == nil) || c.recoveryPending {
+		return
+	}
+	if err != nil || ctx.Err() != nil {
+		c.m4Runtime.Store(nil)
+		return
+	}
+	c.storeM4Readback(&snapshot)
 }
 
 func (c *Controller) MonitorM4Readiness(ctx context.Context) {
@@ -161,4 +225,127 @@ func (c *Controller) MonitorM4Readiness(ctx context.Context) {
 			c.RefreshM4Readiness(ctx)
 		}
 	}
+}
+
+func (c *Controller) prepareWebSelector(ctx context.Context, target *ActivationSnapshot) error {
+	if c.PrepareWeb == nil || c.ProxyRouting == nil || target.ProxyArtifacts != nil {
+		return domain.ErrWebUnavailable
+	}
+	if err := c.ProxyRouting.Preflight(ctx); err != nil {
+		return err
+	}
+	pin, err := c.PrepareWeb(ctx, target.Config, target.Generation)
+	if err != nil {
+		return err
+	}
+	if pin.Generation != target.Generation || !validWebSelectorPin(pin, *target.ProxyPlan) {
+		return domain.ErrWebUnavailable
+	}
+	if target.WebArtifacts != nil && *target.WebArtifacts != pin {
+		return errors.New("web prepared identity differs from saved selector")
+	}
+	target.WebArtifacts = &pin
+	target.ArtifactHash, err = activationArtifactHash(*target)
+	return err
+}
+
+func (c *Controller) storeM4Readback(snapshot *ActivationSnapshot) {
+	state := &m4RuntimeIdentity{generation: snapshot.Generation, observed: time.Now()}
+	if snapshot.WebArtifacts != nil {
+		pin := *snapshot.WebArtifacts
+		state.web = &pin
+	} else {
+		state.artifacts = *snapshot.ProxyArtifacts
+	}
+	c.m4Runtime.Store(state)
+}
+
+func (c *Controller) WebKernelAcceptance(g uint64) (domain.WebKernelReceipt, error) {
+	state := c.m4Runtime.Load()
+	if state == nil || state.web == nil || state.generation != g || time.Since(state.observed) >= 3*time.Second {
+		return domain.WebKernelReceipt{}, domain.ErrWebUnavailable
+	}
+	return *state.web, nil
+}
+
+func validWebSelectorPin(pin domain.WebKernelReceipt, plan ProxySelectionPlan) bool {
+	if !plan.Enabled || pin.Generation == 0 || pin.Generation != plan.Generation || pin.NamespaceInode == 0 || !domain.ValidGateInstanceID(pin.EngineInstanceID) || !domain.ValidGateInstanceID(pin.RuntimeEpoch) || !domain.ValidGateInstanceID(pin.PreparationID) {
+		return false
+	}
+	for _, v := range []string{pin.BundleDigest, pin.DescriptorDigest} {
+		b, e := hex.DecodeString(v)
+		if e != nil || len(b) != 32 || hex.EncodeToString(b) != v {
+			return false
+		}
+	}
+	if pin.HTTPListener.Addr() != netip.MustParseAddr("127.0.0.1") || int(pin.HTTPListener.Port()) != plan.ListenHTTPPort || pin.HTTPSListener.IsValid() && (pin.HTTPSListener.Addr() != pin.HTTPListener.Addr() || int(pin.HTTPSListener.Port()) != plan.ListenHTTPSPort || pin.HTTPSListener == pin.HTTPListener) {
+		return false
+	}
+	needsTLS := false
+	for _, rule := range plan.Rules {
+		if rule.Gate {
+			for _, port := range m4TransportPorts(rule.GatePorts) {
+				if port.First == 443 && port.Last == 443 {
+					needsTLS = true
+					continue
+				}
+				if port.First != 80 || port.Last != 80 {
+					return false
+				}
+			}
+		}
+	}
+	return needsTLS == pin.HTTPSListener.IsValid()
+}
+
+// RestoreAcceptedWeb keeps the exact accepted kernel plan, including M2 cache
+// epoch and Admission composition. Only the process receipt is rebound.
+func (c *Controller) RestoreAcceptedWeb(ctx context.Context, saved ActivationSnapshot) error {
+	found := false
+	for _, known := range c.WebRecoveryCandidates(saved.Generation) {
+		if known.ArtifactHash == saved.ArtifactHash {
+			found = true
+			break
+		}
+	}
+	if !found || saved.WebArtifacts == nil {
+		return domain.ErrWebConflict
+	}
+	target, err := c.RebindWebSnapshot(ctx, saved)
+	if err != nil {
+		return err
+	}
+	return c.ApplySnapshotPrepared(ctx, target)
+}
+
+// RebindWebSnapshot is used by the outer routing WAL while its guard is
+// closed. Verify the old complete snapshot before replacing its process pin.
+func (c *Controller) RebindWebSnapshot(ctx context.Context, saved ActivationSnapshot) (ActivationSnapshot, error) {
+	if saved.WebArtifacts == nil {
+		return ActivationSnapshot{}, domain.ErrWebConflict
+	}
+	if _, err := CompileActivationSnapshot(saved); err != nil {
+		return ActivationSnapshot{}, err
+	}
+	saved.WebArtifacts = nil
+	var err error
+	saved.ArtifactHash, err = activationArtifactHash(saved)
+	if err != nil {
+		return ActivationSnapshot{}, err
+	}
+	return c.PreflightSnapshot(ctx, saved)
+}
+
+// Both WAL sides are candidates only. Engine must also match Running and
+// the independently persisted accepted descriptor before calling Apply.
+func (c *Controller) WebRecoveryCandidates(g uint64) []ActivationSnapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []ActivationSnapshot
+	for _, s := range []*ActivationSnapshot{c.currentSnapshot, c.recoverySnapshot} {
+		if s != nil && s.Generation == g && s.WebArtifacts != nil {
+			out = append(out, cloneActivationSnapshot(*s))
+		}
+	}
+	return out
 }

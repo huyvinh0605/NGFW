@@ -17,6 +17,8 @@ import (
 	"github.com/kltngfw/ngfw/internal/domain"
 	"github.com/kltngfw/ngfw/internal/gateipc"
 	"github.com/kltngfw/ngfw/internal/inspection"
+	"github.com/kltngfw/ngfw/internal/inspection/gatemetrics"
+	"github.com/kltngfw/ngfw/internal/inspection/internalchannel"
 	"github.com/kltngfw/ngfw/internal/inspection/requestworker"
 	"golang.org/x/net/http2"
 )
@@ -47,6 +49,9 @@ func (inspector SuricataRequestInspector) InspectRequest(ctx context.Context, id
 	job, err := inspector.Pool.Inspect(ctx, id, request)
 	if err != nil {
 		return domain.RequestInspectionResult{}, err
+	}
+	if job.Inspection != nil {
+		return *job.Inspection, nil
 	}
 	return requestworker.NormalizeEVE(job, inspector.RulesetID, inspector.RulesetHash), nil
 }
@@ -110,16 +115,19 @@ func validRequestDecision(request domain.RequestContext, decision domain.Request
 // TLS HTTP/1.1 uses verified upstream TLS. HTTP/2 streams reuse only the
 // connection-scoped identity allocator; each request has its own gate state.
 type HTTP1RequestGate struct {
-	Limits         domain.RequestGateConfig
-	Inspector      RequestInspector
-	Authorizer     RequestAuthorizer
-	ResultReporter RequestResultReporter
-	DialContext    func(context.Context, string, string) (net.Conn, error)
-	Roots          *x509.CertPool
-	counters       requestGateCounters
-	requestSlots   chan struct{}
-	clientRequests map[netip.Addr]int
-	mu             sync.Mutex
+	inboundTLS               map[domain.InboundTLSBinding]inboundTLSMaterial
+	Limits                   domain.RequestGateConfig
+	Inspector                RequestInspector
+	Authorizer               RequestAuthorizer
+	ResultReporter           RequestResultReporter
+	DialContext              func(context.Context, string, string) (net.Conn, error)
+	Roots                    *x509.CertPool
+	counters                 requestGateCounters
+	requestSlots             chan struct{}
+	clientRequests           map[netip.Addr]int
+	clientHeldBytes          map[netip.Addr]int
+	heldBytes, peakHeldBytes int
+	mu                       sync.Mutex
 }
 
 func (gate *HTTP1RequestGate) acquire(client netip.Addr) bool {
@@ -184,7 +192,15 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 	upstreamHTTP2 := value.TLS && downstream.(*tls.Conn).ConnectionState().NegotiatedProtocol == "h2"
 	// This transport belongs to exactly one downstream connection. Its dial
 	// target and TLS identity cannot be changed by a later request's Host header.
-	transport, err := gate.newUpstreamTransport(value.OriginalDestination, value.TLS, upstreamHTTP2, connectionDecision.UpstreamHost)
+	roots := gate.Roots
+	if binding := connectionDecision.InboundTLSBinding; binding.Enabled() {
+		material, ok := gate.inboundTLS[binding]
+		if !ok {
+			return errInboundCertificate
+		}
+		roots = material.roots
+	}
+	transport, err := gate.newUpstreamTransport(value.OriginalDestination, value.TLS, upstreamHTTP2, connectionDecision.UpstreamHost, roots)
 	if err != nil {
 		return err
 	}
@@ -192,7 +208,7 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 	server := &http.Server{
 		MaxHeaderBytes:    limits.MaxHeaderBytes,
 		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       30 * time.Second,
+		IdleTimeout:       3 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 			gate.handleRequest(w, request, downstream, value, connectionDecision, allocator, limits, transport)
@@ -206,7 +222,7 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 			MaxConcurrentStreams: uint32(streams), MaxDecoderHeaderTableSize: 4096,
 			MaxEncoderHeaderTableSize: 4096, MaxReadFrameSize: 16 << 10,
 			MaxUploadBufferPerConnection: 256 << 10, MaxUploadBufferPerStream: 64 << 10,
-			IdleTimeout: 30 * time.Second,
+			IdleTimeout: 3 * time.Minute,
 		}
 		h2.ServeConn(downstream, &http2.ServeConnOpts{Context: ctx, BaseConfig: server, Handler: server.Handler})
 		return nil
@@ -222,7 +238,19 @@ func (gate *HTTP1RequestGate) ServeHTTPConnection(ctx context.Context, downstrea
 }
 
 func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http.Request, downstream net.Conn, connection ConnectionContext, connectionDecision domain.ProxyConnectionDecision, allocator *RequestIdentityAllocator, limits domain.RequestGateConfig, transport *gateUpstreamTransport) {
+	heldStarted := gatemetrics.Start()
+	heldRecorded := false
+	defer func() {
+		if !heldRecorded {
+			gatemetrics.Finish(gatemetrics.HeldRequest, heldStarted)
+		}
+	}()
+	admissionStarted := gatemetrics.Start()
 	gate.counters.intercepted.Add(1)
+	if binding := connectionDecision.InboundTLSBinding; binding.Enabled() && !matchesInboundHost(request.Host, binding.InboundServerName) {
+		writeGateStatus(w, request, http.StatusMisdirectedRequest)
+		return
+	}
 	if request.ProtoMajor != 1 && request.ProtoMajor != 2 || request.ProtoMajor == 1 && request.ProtoMinor != 1 || request.ProtoMajor == 2 && request.ProtoMinor != 0 || request.Method == http.MethodConnect || request.Header.Get("Upgrade") != "" {
 		writeGateStatus(w, request, http.StatusBadRequest)
 		return
@@ -232,7 +260,15 @@ func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http
 		writeGateStatus(w, request, http.StatusServiceUnavailable)
 		return
 	}
+	gatemetrics.Finish(gatemetrics.Admission, admissionStarted)
 	defer gate.release(connection.ClientAddress.Addr())
+	lease := gate.byteLease(connection.ClientAddress.Addr())
+	defer lease.close()
+	if !lease.reserve(2*limits.MaxHeaderBytes + limits.MaxHeaderCount*128 + 4096) {
+		gate.counters.capacityRejected.Add(1)
+		writeGateStatus(w, request, http.StatusServiceUnavailable)
+		return
+	}
 	gate.counters.activeRequests.Add(1)
 	defer gate.counters.activeRequests.Add(-1)
 	requestCtx, cancel := context.WithTimeout(request.Context(), time.Duration(limits.RequestTimeoutMillis)*time.Millisecond)
@@ -247,12 +283,18 @@ func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http
 			return
 		}
 	}
-	body, err := ReadGateRequestBody(requestCtx, request.Body, limits.MaxRawBodyBytes)
+	readStarted := gatemetrics.Start()
+	body, err := readGateRequestBody(requestCtx, request.Body, limits.MaxRawBodyBytes, lease)
+	gatemetrics.Finish(gatemetrics.ReadBody, readStarted)
 	if request.ProtoMajor == 1 {
 		_ = downstream.SetReadDeadline(time.Time{})
 	}
 	if err != nil {
 		status := http.StatusBadRequest
+		if errors.Is(err, ErrHeldBytesFull) {
+			gate.counters.capacityRejected.Add(1)
+			status = http.StatusServiceUnavailable
+		}
 		var networkError net.Error
 		if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &networkError) && networkError.Timeout() || !time.Now().Before(deadlineOf(requestCtx)) {
 			gate.counters.inspectionTimeout.Add(1)
@@ -262,7 +304,16 @@ func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http
 		return
 	}
 	defer body.Close()
+	normalizeStarted := gatemetrics.Start()
+	prefixBytes := min(len(body.buffered), limits.MaxRawBodyBytes)
+	if !lease.reserve(2 * prefixBytes) {
+		gate.counters.capacityRejected.Add(1)
+		writeGateStatus(w, request, http.StatusServiceUnavailable)
+		return
+	}
 	requestContext, normalized, err := allocator.NormalizeBufferedRequest(request, body, connectionDecision.SessionID, connection.TLS, limits)
+	gatemetrics.Finish(gatemetrics.Normalize, normalizeStarted)
+	lease.release(prefixBytes)
 	if err != nil {
 		writeGateStatus(w, request, gateParseStatus(err))
 		return
@@ -277,7 +328,26 @@ func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http
 		evidence.Coverage = domain.RequestCoveragePartial
 		evidence.ErrorCode = "GATE_REQUEST_TOO_LARGE"
 	} else {
+		decodeCapacity := len(normalized.Body)
+		if normalized.ContentEncoding == "gzip" || normalized.ContentEncoding == "deflate" {
+			decodeCapacity = min(limits.MaxDecompressedBodyBytes, len(normalized.Body)*limits.MaxDecompressionRatio)
+		}
+		decodeReservation := 2 * decodeCapacity
+		if normalized.ContentEncoding != "" && normalized.ContentEncoding != "identity" && normalized.ContentEncoding != "gzip" && normalized.ContentEncoding != "deflate" {
+			decodeReservation = 0
+		}
+		if normalized.ContentEncoding == "gzip" || normalized.ContentEncoding == "deflate" {
+			decodeReservation += 128 << 10
+		}
+		if !lease.reserve(decodeReservation) {
+			gate.counters.capacityRejected.Add(1)
+			writeGateStatus(w, request, http.StatusServiceUnavailable)
+			return
+		}
+		decodeStarted := gatemetrics.Start()
 		decoded, decodeErr := inspection.DecodeGateBody(requestCtx, normalized.ContentEncoding, normalized.Body, false, limits.MaxDecompressedBodyBytes, limits.MaxDecompressionRatio)
+		gatemetrics.Finish(gatemetrics.Decode, decodeStarted)
+		lease.release(decodeReservation - cap(decoded))
 		if decodeErr != nil {
 			evidence.ErrorCode = inspectionFailureCode(decodeErr)
 			if errors.Is(decodeErr, inspection.ErrGateDecompressionLimit) {
@@ -285,11 +355,20 @@ func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http
 			}
 		} else {
 			requestContext.DecodedBodyBytes = len(decoded)
+			lease.release(len(normalized.Body))
 			normalized.Body = decoded
 			if gate.Inspector != nil {
 				// Reserve the final quarter of the request deadline for the engine.
 				remaining := time.Until(deadlineOf(requestCtx))
 				inspectCtx, inspectCancel := context.WithTimeout(requestCtx, max(time.Millisecond, remaining*3/4))
+				// Identity comes from the authorized connection and gate ordinal,
+				// never from an HTTP header or the synthetic channel tuple.
+				if bound, err := internalchannel.WithRequestIdentity(inspectCtx, internalchannel.RequestIdentity{
+					ConnectionID: requestContext.ConnectionID, RequestOrdinal: requestContext.RequestOrdinal,
+					PolicyID: connectionDecision.PolicyID, ConfigGeneration: connectionDecision.ConfigGeneration,
+				}); err == nil {
+					inspectCtx = bound
+				}
 				result, inspectErr := gate.Inspector.InspectRequest(inspectCtx, requestContext.RequestID, normalized)
 				inspectCancel()
 				if inspectErr != nil {
@@ -308,7 +387,11 @@ func (gate *HTTP1RequestGate) handleRequest(w http.ResponseWriter, request *http
 	case "GATE_DECOMPRESSION_LIMIT":
 		gate.counters.decompressionLimit.Add(1)
 	}
+	engineStarted := gatemetrics.Start()
 	decision, err := gate.Authorizer.EvaluateRequest(requestCtx, domain.ProxyRequestEvaluation{Context: requestContext, Inspection: evidence}, connectionDecision.ConfigGeneration)
+	gatemetrics.Finish(gatemetrics.Engine, engineStarted)
+	gatemetrics.Finish(gatemetrics.HeldRequest, heldStarted)
+	heldRecorded = true
 	if err != nil || !validRequestDecision(requestContext, decision, connectionDecision.ConfigGeneration) {
 		gate.counters.engineUnavailable.Add(1)
 		writeGateStatus(w, request, http.StatusServiceUnavailable)
@@ -354,6 +437,10 @@ func gateParseStatus(err error) int {
 }
 
 func inspectionFailureCode(err error) string {
+	var evidenceError *requestworker.EvidenceError
+	if errors.As(err, &evidenceError) {
+		return evidenceError.Code
+	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "GATE_INSPECTION_TIMEOUT"
@@ -406,7 +493,10 @@ func (gate *HTTP1RequestGate) forwardAllowed(w http.ResponseWriter, inbound *htt
 	upstream.Close = false
 	forwardCtx, cancel := context.WithTimeout(inbound.Context(), 30*time.Second)
 	defer cancel()
+	forwardStarted := gatemetrics.Start()
+	defer gatemetrics.Finish(gatemetrics.Forward, forwardStarted)
 	response, requested, err := transport.roundTrip(upstream.WithContext(forwardCtx))
+	gatemetrics.Finish(gatemetrics.UpstreamFirstByte, forwardStarted)
 	result.ClientCertificateRequested = requested
 	if err != nil {
 		result.ReasonCode = upstreamFailureCode(err, secure)
@@ -446,7 +536,7 @@ func (gate *HTTP1RequestGate) forwardAllowed(w http.ResponseWriter, inbound *htt
 	result.ReasonCode = "UPSTREAM_RESPONSE_RECEIVED"
 }
 
-func (gate *HTTP1RequestGate) newUpstreamTransport(target netip.AddrPort, secure, http2Upstream bool, hostname string) (*gateUpstreamTransport, error) {
+func (gate *HTTP1RequestGate) newUpstreamTransport(target netip.AddrPort, secure, http2Upstream bool, hostname string, roots *x509.CertPool) (*gateUpstreamTransport, error) {
 	dial := gate.DialContext
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
@@ -463,7 +553,7 @@ func (gate *HTTP1RequestGate) newUpstreamTransport(target netip.AddrPort, secure
 			if http2Upstream {
 				protocols = []string{"h2", "http/1.1"}
 			}
-			return dialTrackedUpstream(ctx, target, hostname, gate.Roots, dial, protocols, &transport.tlsStates)
+			return dialTrackedUpstream(ctx, target, hostname, roots, dial, protocols, &transport.tlsStates)
 		}
 		if http2Upstream {
 			h2, err := http2.ConfigureTransports(transport.Transport)
