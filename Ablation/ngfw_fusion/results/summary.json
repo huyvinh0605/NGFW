@@ -1,0 +1,123 @@
+{
+ "selected": "fusion_drop",
+ "threshold": 0.9198808553753747,
+ "lodo_mean_unit_recall": {
+  "behaviour": 0.3024356540409573,
+  "fusion": 0.4808104621532513,
+  "fusion_drop": 0.41816784594114614,
+  "suri_only": 0.4055164297393582,
+  "suricata": 0.5148430084599211,
+  "suricata_or_behaviour": 0.6555792313898666,
+  "suricata_or_fusion": 0.5443729565972233,
+  "suricata_or_fusion_drop": 0.65346058732207
+ },
+ "lodo_pooled_gain_over_suricata": {
+  "behaviour": {
+   "gain": -0.1737649063032368,
+   "ci95": [
+    -0.5184654881060704,
+    0.09587000589709564
+   ]
+  },
+  "suri_only": {
+   "gain": -0.06132879045996593,
+   "ci95": [
+    -0.18067848850066343,
+    0.015244258886519545
+   ]
+  },
+  "fusion": {
+   "gain": -0.028960817717206135,
+   "ci95": [
+    -0.06515624008354344,
+    -0.0043587496257111585
+   ]
+  },
+  "fusion_drop": {
+   "gain": -0.06984667802385008,
+   "ci95": [
+    -0.2697673656618611,
+    0.13333686440677964
+   ]
+  },
+  "suricata_or_behaviour": {
+   "gain": 0.1141396933560477,
+   "ci95": [
+    0.015803369277408955,
+    0.2927573040718335
+   ]
+  },
+  "suricata_or_fusion": {
+   "gain": 0.02385008517887564,
+   "ci95": [
+    0.007443524456781851,
+    0.05012566234527823
+   ]
+  },
+  "suricata_or_fusion_drop": {
+   "gain": 0.11243611584327087,
+   "ci95": [
+    0.018181130518498144,
+    0.2964837716722139
+   ]
+  }
+ },
+ "sklearn": "1.10.0",
+ "features": [
+  "unanswered",
+  "st_new",
+  "proto_tcp",
+  "proto_udp",
+  "suri_flow",
+  "src10_n",
+  "src10_dports",
+  "src10_dips",
+  "src10_unans",
+  "src10_newst",
+  "src10_suri_n",
+  "src10_suri_share",
+  "src10_maxsvc",
+  "src10_dport_entropy",
+  "dst10_n",
+  "dst10_dports",
+  "dst10_sips",
+  "dst10_unans",
+  "dst10_newst",
+  "dst10_suri_n",
+  "dst10_suri_share",
+  "dst10_maxsvc",
+  "dst10_dport_entropy",
+  "pair10_n",
+  "pair10_dports",
+  "pair10_unans",
+  "pair10_newst",
+  "pair10_suri_n",
+  "pair10_suri_share",
+  "pair10_maxsvc",
+  "src60_n",
+  "src60_dports",
+  "src60_dips",
+  "src60_unans",
+  "src60_newst",
+  "src60_suri_n",
+  "src60_suri_share",
+  "src60_maxsvc",
+  "src60_dport_entropy",
+  "dst60_n",
+  "dst60_dports",
+  "dst60_sips",
+  "dst60_unans",
+  "dst60_newst",
+  "dst60_suri_n",
+  "dst60_suri_share",
+  "dst60_maxsvc",
+  "dst60_dport_entropy",
+  "pair60_n",
+  "pair60_dports",
+  "pair60_unans",
+  "pair60_newst",
+  "pair60_suri_n",
+  "pair60_suri_share",
+  "pair60_maxsvc"
+ ]
+}
