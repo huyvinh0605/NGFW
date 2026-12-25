@@ -50,6 +50,7 @@ func validateActivationArtifacts(manifestPath, managedRoot string, requested map
 			filepath.Join(configRoot, id+".yaml"),
 			filepath.Join(configRoot, "rules", "app-discovery.rules"),
 			filepath.Join(configRoot, "rules", id+"-demo.rules"),
+			filepath.Join(configRoot, "rules", "local-rate.rules"),
 		}
 		for _, path := range paths {
 			if err := trust(path); err != nil {

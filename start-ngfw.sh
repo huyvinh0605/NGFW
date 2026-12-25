@@ -308,22 +308,29 @@ check_topology() {
 }
 
 install_inspection() {
-  local config=$1 build=$2 home_net mode hash epoch
+  local config=$1 build=$2 home_net external_net mode hash epoch
   install -d -m 0750 -o root -g ngfw-inspect "$etc/inspection" "$etc/inspection/rules" "$state/inspection"
   home_net=$(jq -er '[.interfaces[] | select(.admin_state != false and .zone_id != "wan") |
     .ipv4_addresses[]? | select(contains(":") | not)] | unique |
     if length == 0 then "any" else "[" + join(",") + "]" end' "$config")
+  # local-rate.rules match $EXTERNAL_NET -> $HOME_NET. With EXTERNAL_NET=any they also fire on
+  # internal hosts. Negating HOME_NET is only valid once HOME_NET is concrete ("!any" is invalid).
+  external_net='!$HOME_NET'
+  [[ $home_net != any ]] || external_net=any
   for mode in ids ips; do
     install -d -m 0750 -o ngfw-inspect -g ngfw-inspect "$state/inspection/$mode"
-    sed "s|HOME_NET: \"any\"|HOME_NET: \"$home_net\"|" "deploy/inspection/$mode.yaml" > "$build/$mode.yaml"
+    sed -e "s|HOME_NET: \"any\"|HOME_NET: \"$home_net\"|" \
+      -e "s|EXTERNAL_NET: \"any\"|EXTERNAL_NET: \"$external_net\"|" \
+      "deploy/inspection/$mode.yaml" > "$build/$mode.yaml"
     install -m 0640 -o root -g ngfw-inspect "$build/$mode.yaml" "$etc/inspection/$mode.yaml"
     install -m 0640 -o root -g ngfw-inspect "deploy/inspection/$mode-demo.rules" "$etc/inspection/rules/"
   done
-  install -m 0640 -o root -g ngfw-inspect deploy/inspection/app-discovery.rules "$etc/inspection/rules/"
+  install -m 0640 -o root -g ngfw-inspect deploy/inspection/app-discovery.rules \
+    deploy/inspection/local-rate.rules "$etc/inspection/rules/"
   cp deploy/inspection/manifest.json "$build/sensors.json"
   for mode in ids ips; do
     hash=$(sha256sum "$etc/inspection/$mode.yaml" "$etc/inspection/rules/app-discovery.rules" \
-      "$etc/inspection/rules/$mode-demo.rules" | sha256sum | cut -d' ' -f1)
+      "$etc/inspection/rules/$mode-demo.rules" "$etc/inspection/rules/local-rate.rules" | sha256sum | cut -d' ' -f1)
     epoch=$(cat /proc/sys/kernel/random/uuid)
     jq --arg mode "$mode" --arg hash "$hash" --arg epoch "$epoch" \
       '(.sensors[] | select(.id == $mode)) |= (.config_hash = $hash | .epoch = $epoch)' \
