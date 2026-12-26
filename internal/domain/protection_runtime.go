@@ -128,7 +128,7 @@ type ProtectionStatistics struct {
 	Reason        string                `json:"reason,omitempty"`
 }
 
-// No ML result/tensor/claim implementation is part of this release.
+// Flow ML alerts are ThreatEvents, not ProtectionEvents.
 type ProtectionEvent struct {
 	SchemaVersion uint16               `json:"schema_version"`
 	EventID       string               `json:"event_id"`

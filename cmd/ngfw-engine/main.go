@@ -371,6 +371,9 @@ func main() {
 		limits := domain.EffectiveInspectionConfig(value).Limits
 		requestedModes := requestedInspectionModes(value)
 		modeMask := inspectionModeMask(requestedModes)
+		if domain.FlowMLEnabled(value) {
+			modeMask |= 4
+		}
 		if current != nil && (limits != activeInspectionLimits || modeMask != activeInspectionModes) {
 			current.Stop()
 			runtimeEngine.SetInspectionRuntime(nil)
@@ -622,6 +625,10 @@ func loadInspectionSources(logger *slog.Logger, stateDir string, limits domain.I
 			reader.DiscoverySIDs[sid] = struct{}{}
 		}
 		sources = append(sources, sensorpkg.NewMonitoredSource(definition.ID, reader, definition.ControlSocket))
+	}
+	if domain.FlowMLEnabled(running) {
+		checkpoint := eve.FileCheckpointStore{Path: filepath.Join(stateDir, "inspection-ml.checkpoint.json")}
+		sources = append(sources, sensorpkg.NewFlowMLSource(filepath.Join(root, "ml", "events.json"), checkpoint))
 	}
 	return sources
 }

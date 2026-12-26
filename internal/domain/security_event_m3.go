@@ -43,6 +43,21 @@ type ThreatEvent struct {
 	PacketVerdict       string              `json:"packet_verdict,omitempty"`
 	Verdict             LatestVerdict       `json:"verdict"`
 	Enforcement         EnforcementResult   `json:"enforcement"`
+	ML                  *FlowMLEvidence     `json:"ml,omitempty"`
+}
+
+// FlowMLEvidence describes one source IP in one 60 s window as scored by the flow
+// classifier. The event tuple is the highest scoring flow of that window.
+type FlowMLEvidence struct {
+	Class           string    `json:"class"`
+	Confidence      float64   `json:"confidence"`
+	ModelVersion    string    `json:"model_version"`
+	WindowStart     time.Time `json:"window_start"`
+	EmittedAt       time.Time `json:"emitted_at"`
+	Flows           uint32    `json:"flows"`
+	DestIPs         uint32    `json:"dest_ips"`
+	DestPorts       uint32    `json:"dest_ports"`
+	SuricataAlerted bool      `json:"suricata_alerted"`
 }
 
 type SecurityQuery struct {
@@ -115,6 +130,10 @@ func (e ThreatEvent) Clone() ThreatEvent {
 	if e.Enforcement.ObservedAt != nil {
 		v := *e.Enforcement.ObservedAt
 		c.Enforcement.ObservedAt = &v
+	}
+	if e.ML != nil {
+		v := *e.ML
+		c.ML = &v
 	}
 	return c
 }

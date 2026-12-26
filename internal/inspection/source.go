@@ -54,6 +54,7 @@ type Observation struct {
 	Alert           *AlertObservation          `json:"alert,omitempty"`
 	Protocol        *ProtocolMetadata          `json:"protocol,omitempty"`
 	Stats           *SensorCounters            `json:"stats,omitempty"`
+	ML              *domain.FlowMLEvidence     `json:"ml,omitempty"`
 	MissingEvidence []string                   `json:"missing_evidence,omitempty"`
 	Truncated       bool                       `json:"truncated"`
 }

@@ -37,4 +37,4 @@ HTTPS Web Inspection dùng CA riêng tạo trên VM khi cài. Chỉ import **ch�
 
 - `cmd/ngfw-engine` và `internal/engine` chứa pipeline quyết định, `internal/domain` chứa các kiểu dữ liệu dùng chung.
 - `cmd/ngfw-api` và `internal/management` cung cấp API quản trị. `frontend` là giao diện ENEL.
-- `ml/service` và `ml/training` chứa phần ML hiện có để phát triển tiếp. Launcher hiện khởi động các thành phần firewall, IDS/IPS và WAF. ML và M5 chưa được bật trong cấu hình mặc định.
+- `ml/service` và `ml/training` chứa phần ML hiện có để phát triển tiếp. Launcher khởi động firewall, IDS/IPS, WAF và worker phân loại flow (`ngfw-flow-ml.service`, chỉ cảnh báo). Engine chỉ nhận kết quả ML khi cấu hình có `protection.flow_ml.enabled: true`; mặc định là tắt. Cách bật và giới hạn xem [ml/flow/README.md](ml/flow/README.md). M5 chưa được bật trong cấu hình mặc định.

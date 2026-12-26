@@ -14,6 +14,10 @@ import (
 	"github.com/kltngfw/ngfw/internal/inspection"
 )
 
+// FlowMLSensorID is the only source allowed to submit "ml" records; the same
+// record in a Suricata file is an unknown event type.
+const FlowMLSensorID = "ml"
+
 const (
 	MaxDefaultLineBytes = 1 << 20
 	MaxNormalizedBytes  = 8 << 10
@@ -42,6 +46,7 @@ type RawEnvelope struct {
 	TLS       *RawTLS         `json:"tls"`
 	SSH       *RawSSH         `json:"ssh"`
 	Stats     *RawStats       `json:"stats"`
+	ML        json.RawMessage `json:"ml"`
 }
 
 type RawAlert struct {
@@ -114,7 +119,7 @@ func ParseLineWithLimit(line []byte, source inspection.SourcePosition, maxNormal
 		return inspection.Observation{}, fmt.Errorf("%w: %v", inspection.ErrEVEMalformed, err)
 	}
 	kind := strings.ToLower(strings.TrimSpace(raw.EventType))
-	if !isKnownKind(kind) {
+	if !isKnownKind(kind) && !(kind == "ml" && source.SensorID == FlowMLSensorID) {
 		return inspection.Observation{}, fmt.Errorf("%w: %s", inspection.ErrEVEUnknownType, kind)
 	}
 	observed, err := ParseTimestamp(raw.Timestamp)
@@ -143,6 +148,13 @@ func ParseLineWithLimit(line []byte, source inspection.SourcePosition, maxNormal
 	protocol := normalizeProtocol(raw, kind)
 	if protocol != nil {
 		obs.Protocol = protocol
+	}
+	if kind == "ml" {
+		evidence, err := parseFlowML(raw.ML)
+		if err != nil {
+			return inspection.Observation{}, fmt.Errorf("%w: %v", inspection.ErrEVEMalformed, err)
+		}
+		obs.ML = evidence
 	}
 	if raw.Stats != nil {
 		obs.Stats = normalizeStats(raw.Stats)
@@ -177,6 +189,21 @@ func ParseLineWithLimit(line []byte, source inspection.SourcePosition, maxNormal
 		return inspection.Observation{}, fmt.Errorf("%w: normalized observation exceeds %d bytes", inspection.ErrEVETooLarge, maxNormalizedBytes)
 	}
 	return obs, nil
+}
+
+func parseFlowML(raw json.RawMessage) (*domain.FlowMLEvidence, error) {
+	var value domain.FlowMLEvidence
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("ml record has no ml object")
+	}
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, err
+	}
+	if value.Class == "" || value.Confidence < 0 || value.Confidence > 1 || value.WindowStart.IsZero() || value.EmittedAt.IsZero() {
+		return nil, fmt.Errorf("ml record is incomplete")
+	}
+	value.Class, value.ModelVersion = truncate(value.Class, 64), truncate(value.ModelVersion, 128)
+	return &value, nil
 }
 
 func isKnownKind(kind string) bool {

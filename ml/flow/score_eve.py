@@ -25,6 +25,21 @@ import features as FT  # noqa: E402
 DEFAULT_MODEL = Path(__file__).resolve().parents[1] / "models" / "flow-behaviour-v1.joblib"
 
 
+COLUMNS = ["flow_id", "src_ip", "src_port", "dest_ip", "dest_port", "proto", "state", "pkts_toclient", "start"]
+
+
+def is_threat(e: dict) -> bool:
+    """Same definition as in training: threat rules only, no metadata sids and no engine events (22xxxxx)."""
+    a = e.get("alert", {})
+    return a.get("signature_id") not in FT.DISCOVERY_SIDS and not str(a.get("signature", "")).startswith("SURICATA ")
+
+
+def flow_row(e: dict) -> tuple:
+    f = e["flow"]
+    return (e["flow_id"], e["src_ip"], e.get("src_port", 0), e["dest_ip"], e.get("dest_port", 0), e["proto"],
+            f.get("state", ""), f["pkts_toclient"], f["start"])
+
+
 def read_eve(lines) -> pd.DataFrame:
     flows, alerted = [], set()
     for line in lines:
@@ -33,15 +48,11 @@ def read_eve(lines) -> pd.DataFrame:
         except json.JSONDecodeError:
             continue    # a live eve.json can end in a partial line
         if e.get("event_type") == "alert":
-            sid = e.get("alert", {}).get("signature_id")
-            # Same definition as in training: threat rules only, no metadata sids and no engine events (22xxxxx).
-            if sid not in FT.DISCOVERY_SIDS and not str(e["alert"].get("signature", "")).startswith("SURICATA "):
+            if is_threat(e):
                 alerted.add(e.get("flow_id"))
         elif e.get("event_type") == "flow":
-            f = e["flow"]
-            flows.append((e["flow_id"], e["src_ip"], e.get("src_port", 0), e["dest_ip"], e.get("dest_port", 0), e["proto"],
-                          f.get("state", ""), f["pkts_toclient"], f["start"]))
-    d = pd.DataFrame(flows, columns=["flow_id", "src_ip", "src_port", "dest_ip", "dest_port", "proto", "state", "pkts_toclient", "start"])
+            flows.append(flow_row(e))
+    d = pd.DataFrame(flows, columns=COLUMNS)
     d["t0"] = pd.to_datetime(d["start"], utc=True, format="ISO8601").dt.as_unit("ns").astype("int64")
     d["alert"] = d["flow_id"].isin(alerted)
     return d

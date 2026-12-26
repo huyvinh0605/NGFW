@@ -48,7 +48,7 @@ func PrepareAdmissionActivation(value domain.Config, generation uint64, options 
 }
 
 // A narrowly scoped compiler projection: only the already validated Admission
-// mode is hidden from legacy compilers. Every M1-M5 field and deferred ML guard
+// mode is hidden from legacy compilers. Every M1-M5 field and ML guard
 // remains present. No caller outside the assembled snapshot compiler receives
 // this projected configuration as Running or Candidate.
 func admissionLegacyProjection(value domain.Config) domain.Config {

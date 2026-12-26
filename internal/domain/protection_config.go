@@ -6,7 +6,7 @@ package domain
 const AdmissionConnectionAlgorithm = "nft-connlimit-new-flow-v1"
 
 // Protection is an opt-in extension. Nil preserves the legacy configuration
-// encoding and never enables either admission or the reserved ML runtime.
+// encoding and never enables either admission or flow ML.
 type ProtectionConfig struct {
 	SchemaVersion uint16               `json:"schema_version"`
 	Admission     *AdmissionConfig     `json:"admission,omitempty"`
@@ -39,8 +39,9 @@ type AdmissionScope struct {
 	Direction        string   `json:"direction"`
 }
 
-// FlowMLRuntimeConfig and FlowMLProfile reserve configuration names only.
-// Enabled / non-OFF modes are rejected until ML implementation is requested.
+// FlowMLRuntimeConfig turns on ingestion of flow classifier alerts. It is alert
+// only: it selects no dataplane state and cannot produce an enforcement intent.
+// FlowMLProfile still reserves a name; per-profile modes other than OFF are rejected.
 type FlowMLRuntimeConfig struct {
 	Enabled bool `json:"enabled"`
 }
@@ -79,12 +80,16 @@ func CloneFlowMLProfile(in *FlowMLProfile) *FlowMLProfile {
 	return &out
 }
 
+// FlowMLEnabled reports the alert-only flow classifier switch.
+func FlowMLEnabled(c Config) bool {
+	return c.Protection != nil && c.Protection.FlowML != nil && c.Protection.FlowML.Enabled
+}
+
+// UsesProtection reports whether the configuration needs a protection backend in
+// the dataplane. Alert-only flow ML does not, so it is not counted here.
 func UsesProtection(c Config) bool {
 	if c.Protection != nil {
 		if a := c.Protection.Admission; a != nil && a.Mode != "OFF" {
-			return true
-		}
-		if m := c.Protection.FlowML; m != nil && m.Enabled {
 			return true
 		}
 	}

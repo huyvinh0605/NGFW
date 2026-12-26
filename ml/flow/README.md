@@ -33,4 +33,31 @@ Gộp 4 ngày, mức tăng recall so với Suricata là +11,4 điểm % (CI 95%:
 - Train trên 2018 rồi test 2017 thất bại (37,9 báo nhầm/giờ): 2018 chỉ có rất ít flow BENIGN. Không dùng chiều này.
 - Dữ liệu train có alert từ 3 luật brute-force sid 9000007-9000009 (`local-bruteforce.rules`), nhưng `deploy/inspection` chưa có các luật này.
 - Quyết định chỉ có sau khi cửa sổ 60 s đóng, nên dùng để cảnh báo / tăng điểm rủi ro, không chặn gói đầu tiên.
-- Chưa nối vào `ngfw-engine`.
+- Model chỉ bắt được dải quét hẹp và điểm nằm sát ngưỡng (0,966). Đo bằng flow giả lập, 1 máy quét 1 đích trong 50 s, cổng có phản hồi:
+  40 và 60 cổng thì bắt đủ; 20, 100, 200, 400 cổng thì không bắt flow nào. Cổng không phản hồi (state `new`) cũng không bắt được (60 cổng: 0,746).
+  Thêm đúng 1 flow bình thường từ máy khác tới cùng đích là bản quét 60 cổng tụt xuống 0,961 và bị bỏ sót.
+
+## Chạy cùng ngfw-engine (chỉ cảnh báo)
+
+`Suricata ids/ips eve.json → worker.py → inspection/ml/events.json → ngfw-engine → /api/v1/security/events (source "ML")`
+
+Bật bằng cấu hình (file `--config` lúc cài, hoặc sửa Candidate rồi Commit). Cần ít nhất một policy đang dùng IDS hoặc IPS, vì Suricata chỉ thấy
+traffic của các policy đó:
+
+```json
+"protection": {"schema_version": 1, "flow_ml": {"enabled": true}}
+```
+
+- Mỗi IP nguồn trong mỗi cửa sổ 60 s tạo tối đa một event, kèm flow điểm cao nhất và object `ml` (điểm, số flow, số cổng, `suricata_alerted`).
+- Kết quả đến chậm: khoảng 90 s sau khi cửa sổ đóng, vì Suricata chỉ ghi flow khi flow kết thúc. Flow kết thúc muộn được chấm lại trong 15 phút.
+- Event không đi qua bộ xử lý enforcement nên không chặn session, và cũng không cộng điểm rủi ro (runtime hiện tại không dùng `internal/risk`).
+- Session đã đóng chỉ được giữ tối đa 60 s, nên event của flow ngắn thường có `correlation_state: UNCORRELATED`. Session còn mở thì được gắn.
+- Đổi `flow_ml.enabled` sẽ khởi động lại inspection runtime, danh sách security event trong bộ nhớ bắt đầu lại từ đầu.
+- Trạng thái: `/api/v1/inspection/health`, mục `sources.ml` (mất heartbeat 60 s là `UNAVAILABLE`); log: `journalctl -u ngfw-flow-ml`.
+
+Phát lại file có sẵn: `suricata -r` ghi thời gian của pcap, chế độ service sẽ bỏ qua vì quá cũ. Dùng `--once` để chấm rồi ghi vào file engine đang đọc:
+
+```bash
+sudo -u ngfw-inspect /opt/enel/flow-ml/venv/bin/python /opt/enel/flow-ml/flow/worker.py --once \
+  --eve /đường/dẫn/eve.json --output /var/lib/ngfw/inspection/ml/events.json
+```
