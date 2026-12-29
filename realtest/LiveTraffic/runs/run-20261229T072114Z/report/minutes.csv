@@ -1,0 +1,4 @@
+﻿src_ip,minute_utc,ports,dst_ip,ground_truth,tx_syn,tx_certain,tx_edge,reference,reason,shift_seconds,clock_bound_s,http_attempts,matched_sockets,http_responses,http_2xx,http_failures,lan_syn,lan_status,flows,ml_alerts,ids_alerts,ips_alerts,suricata_alerts,ml_status,ids_status,ips_status,suricata_status
+192.0.2.1,2026-12-29T07:22:00Z,80,192.168.10.10,BENIGN,5,5,0,"WAN_HTTP:1,2,3,4,5",,0.055352,0.028117,5,5,5,5,0,5,ok,5,0,0,0,0,ok,ok,ok,ok
+192.0.2.1,2026-12-29T07:23:00Z,80,192.168.10.10,BENIGN,5,5,0,"WAN_HTTP:6,7,8,9,10",,0.055352,0.028117,5,5,5,5,0,5,ok,5,0,0,0,0,ok,ok,ok,ok
+192.0.2.1,2026-12-29T07:24:00Z,80,192.168.10.10,BENIGN,5,5,0,"WAN_HTTP:11,12,13,14,15",,0.055352,0.028117,5,5,5,5,0,5,ok,5,0,0,0,0,ok,ok,ok,ok

@@ -1,0 +1,18 @@
+{
+  "role": "wan",
+  "src": "192.0.2.1",
+  "dst": "192.168.10.10",
+  "port": 80,
+  "iface": "ens33",
+  "begin": 1798528908.0045166,
+  "end": 1798529113.0381737,
+  "records": 15,
+  "kernel_received": 15,
+  "dropped": 0,
+  "if_dropped": 0,
+  "clock_jump_s": 0.0003184925444656983,
+  "error": "",
+  "snaplen": 54,
+  "sha256": "a37ec8008a0df4224457309c2ea32e300cfbbb2c51c98174198080656ac21d85",
+  "bytes": 1074
+}

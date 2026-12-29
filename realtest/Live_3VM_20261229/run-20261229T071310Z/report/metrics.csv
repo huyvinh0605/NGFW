@@ -1,0 +1,5 @@
+﻿dataset,engine,positive,negative,excluded,TP,TN,FP,FN,Accuracy,Precision,Recall,F1,FPR
+current,ML,0,0,3,NA,NA,NA,NA,NA,NA,NA,NA,NA
+current,Suricata,0,0,3,NA,NA,NA,NA,NA,NA,NA,NA,NA
+with_59_benign,ML,0,59,3,NA,53,6,NA,NA,NA,NA,NA,0.1016949152542373
+with_59_benign,Suricata,0,59,3,NA,57,2,NA,NA,NA,NA,NA,0.03389830508474576

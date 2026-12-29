@@ -1,0 +1,12 @@
+wan
+2026-12-29T07:27:09+00:00
+b5729ceb-a330-4df8-9191-214d552fc508
+net:[4026531840]
+mnt:[4026531841]
+0::/user.slice/user-1000.slice/session-149.scope
+/dev/mapper/ubuntu--vg-ubuntu--lv  3.2G  3.0G     0 100% /
+               total        used        free      shared  buff/cache   available
+Mem:            1327         394         199           0         912         933
+ens33            UP             192.0.2.1/24 
+192.168.10.10 via 192.0.2.253 dev ens33 src 192.0.2.1 uid 1000 
+    cache 

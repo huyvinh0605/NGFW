@@ -1,0 +1,15 @@
+test_no_redirect_or_proxy (test_live.TestNormalClient.test_no_redirect_or_proxy) ... ok
+test_unattributed_socket (test_live.TestNormalClient.test_unattributed_socket) ... ok
+test_wrong_machine (test_live.TestNormalClient.test_wrong_machine) ... ok
+test_clock_change (test_live.TestPreflight.test_clock_change) ... ok
+test_good_topology (test_live.TestPreflight.test_good_topology) ... ok
+test_same_kernel (test_live.TestPreflight.test_same_kernel) ... ok
+test_similar_vm_ip_is_not_equal (test_live.TestPreflight.test_similar_vm_ip_is_not_equal) ... ok
+test_wrong_network_and_mac (test_live.TestPreflight.test_wrong_network_and_mac) ... ok
+test_wrong_route (test_live.TestPreflight.test_wrong_route) ... ok
+test_wrong_table_with_same_prefix (test_live.TestPreflight.test_wrong_table_with_same_prefix) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.002s
+
+OK

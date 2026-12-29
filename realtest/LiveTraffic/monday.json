@@ -1,0 +1,26 @@
+{
+  "source": "https://huggingface.co/datasets/bvk/CICIDS-2017/resolve/b9515d5c95c0c0e7312274760acff3d54fe5ff41/monday.csv",
+  "reference": "https://www.unb.ca/cic/datasets/ids-2017.html",
+  "byte_range": "0-4194303",
+  "sha256": "0b629b3c7465010104e224b43bca92d6ba9f43f57327c8f93ecf15ea96635108",
+  "complete_benign_rows": 11189,
+  "benign_tcp80": 251,
+  "input": "Monday, BENIGN, Protocol 6, Dst Port 80, Timestamp mm:ss.d, seconds field only",
+  "bins_seconds": 12,
+  "counts": [
+    51,
+    32,
+    48,
+    65,
+    55
+  ],
+  "median_offsets": [
+    6.9,
+    19.6,
+    31.0,
+    43.3,
+    54.6
+  ],
+  "method": "Only 5 aggregate timing offsets, fixed ordinary GET/HEAD on local test site, no data packet replay. No request or target from data. Label from current WAN ledger with matching PCAP only.",
+  "at": "2026-12-29T14:14:41.663159+07:00"
+}

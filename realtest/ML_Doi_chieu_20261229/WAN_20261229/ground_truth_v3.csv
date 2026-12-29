@@ -1,0 +1,4 @@
+window_id,cycle,window_start_utc,scenario,ground_truth,actual_start_utc,actual_end_utc,tx_ops,exit_code,note
+1,1,2026-12-29T10:23:00Z,attack_syn_burst,1,2026-12-29T10:23:02.000623Z,2026-12-29T10:23:09.592831Z,3500,0,500pps_7s
+2,1,2026-12-29T10:24:00Z,normal_http_light,0,2026-12-29T10:24:02.000508Z,2026-12-29T10:24:38.758316Z,0,1,err=37
+3,1,2026-12-29T10:25:00Z,normal_http_download,0,2026-12-29T10:25:02.000524Z,2026-12-29T10:25:38.161974Z,0,1,err=13

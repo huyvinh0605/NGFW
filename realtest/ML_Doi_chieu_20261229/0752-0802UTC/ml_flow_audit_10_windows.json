@@ -1,0 +1,140 @@
+{
+  "windows": {
+    "1": {
+      "ips": 41,
+      "ids": 0,
+      "pair": 41,
+      "wan": 41,
+      "alert_sids": {
+        "ips-2002825": 1
+      },
+      "ml_flagged": 41,
+      "ml_alert": 1,
+      "scored": true,
+      "model": "flow-behaviour-v1"
+    },
+    "2": {
+      "ips": 6,
+      "ids": 0,
+      "pair": 6,
+      "wan": 6,
+      "alert_sids": {},
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "3": {
+      "ips": 59824,
+      "ids": 0,
+      "pair": 59822,
+      "wan": 59822,
+      "alert_sids": {
+        "ips-9907411": 6
+      },
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "4": {
+      "ips": 2,
+      "ids": 0,
+      "pair": 2,
+      "wan": 2,
+      "alert_sids": {},
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "5": {
+      "ips": 65536,
+      "ids": 0,
+      "pair": 65536,
+      "wan": 65536,
+      "alert_sids": {
+        "ips-9907412": 8
+      },
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "6": {
+      "ips": 13,
+      "ids": 0,
+      "pair": 13,
+      "wan": 13,
+      "alert_sids": {
+        "ips-2002825": 1
+      },
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "7": {
+      "ips": 3079,
+      "ids": 0,
+      "pair": 3076,
+      "wan": 3076,
+      "alert_sids": {
+        "ips-9907411": 1
+      },
+      "ml_flagged": 3048,
+      "ml_alert": 1,
+      "scored": true,
+      "model": "flow-behaviour-v1"
+    },
+    "8": {
+      "ips": 6,
+      "ids": 0,
+      "pair": 6,
+      "wan": 6,
+      "alert_sids": {},
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "9": {
+      "ips": 65536,
+      "ids": 0,
+      "pair": 65536,
+      "wan": 65536,
+      "alert_sids": {
+        "ips-9907412": 8
+      },
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    },
+    "10": {
+      "ips": 6,
+      "ids": 0,
+      "pair": 6,
+      "wan": 6,
+      "alert_sids": {},
+      "ml_flagged": 0,
+      "ml_alert": 0,
+      "scored": true
+    }
+  },
+  "src": {
+    "ids": {
+      "inode": 657206,
+      "bytes": 121186063
+    },
+    "ips": {
+      "inode": 657207,
+      "bytes": 257306999
+    },
+    "ml": {
+      "inode": 657457,
+      "bytes": 2653140,
+      "delta": [
+        153153,
+        40896,
+        153153,
+        10,
+        2
+      ]
+    }
+  },
+  "utc": "2026-12-29T08:36:26.849797+00:00"
+}

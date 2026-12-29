@@ -1,0 +1,13 @@
+lan
+2026-12-29T07:27:07+00:00
+51eb06fc-e1a7-41db-ba5a-18d8938f724e
+net:[4026531840]
+mnt:[4026531841]
+0::/user.slice/user-1000.slice/session-149.scope
+/dev/mapper/ubuntu--vg-ubuntu--lv  3.2G  3.1G     0 100% /
+               total        used        free      shared  buff/cache   available
+Mem:            1541         446         279           0        1007        1095
+ens33            UP             192.168.10.10/24 
+192.0.2.1 via 192.168.10.253 dev ens33 src 192.168.10.10 uid 1000 
+    cache 
+1

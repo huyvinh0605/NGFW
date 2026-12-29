@@ -1,0 +1,271 @@
+{
+  "reviewed_utc": "2026-12-29T09:35:10.379787+00:00",
+  "scope": "Offline on NGFW-system. Existing IPS EVE records with flow.start in the six script-labelled HTTP windows. No new network traffic generated. No independent label verification. Verified source and destination of every selected flow. Column equality only applies to this sample.",
+  "model_files_sha256": {
+    "flow/score_eve.py": "35d366e8ca85ab0e1af30856b1d4c3114c0ffd05213fe60eb37dff21ac0e3123",
+    "flow/features.py": "68ae349948691cb5cc45d0aa1b58703b6495a35bfce322a11d01be9c97c15c88",
+    "flow/worker.py": "a4347df44c9bbe49a66a8885b92014088aff02843574bb8fad1e1174f34411db",
+    "models/flow-behaviour-v1.joblib": "c320753ddb8e6a07c659ab1b8449b7f39c2a327ee245724797248d2ba96d93db"
+  },
+  "inputs_sha256": {
+    "ground_truth_v2.csv": "34aef51285a3771cc88451a4595c61e10e18b319d81b84a12275d04a80b49af6",
+    "ml_snapshot.json": "965678491761f8f2e42c934d1b3f173d14aae4e9382caf7c6fd088f27552cab4"
+  },
+  "late_check": {
+    "last_stats_utc": "2026-12-29T09:26:17.660488+00:00",
+    "same_events_as_original_snapshot": true,
+    "scored_windows": 10,
+    "skipped_delta": {
+      "malformed": 0,
+      "late": 0,
+      "over_limit": 0,
+      "events_over_limit": 0
+    }
+  },
+  "model": "flow-behaviour-v1",
+  "arm": "behaviour",
+  "feature_count": 42,
+  "suricata_columns": [],
+  "windows": {
+    "1": {
+      "rows": 40,
+      "alert_flows": 0,
+      "alerts_by_direction_and_sid": {},
+      "protocols": {
+        "TCP": 40
+      },
+      "state": {
+        "closed": 40
+      },
+      "with_reply": 40,
+      "ml_events": 1,
+      "flagged": 40,
+      "top": 0.9997,
+      "flagged_control": 40,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true,
+      "unique_vectors": 4,
+      "unique_flow_signals": 1,
+      "dports": 1,
+      "distinct_scores": 2,
+      "min_score": 0.9997,
+      "port_counts": {
+        "80": 40
+      },
+      "scenario": "normal_http_light",
+      "window_start_utc": "2026-12-29T09:01:00Z"
+    },
+    "2": {
+      "rows": 20,
+      "alert_flows": 0,
+      "alerts_by_direction_and_sid": {},
+      "protocols": {
+        "TCP": 20
+      },
+      "state": {
+        "closed": 20
+      },
+      "with_reply": 20,
+      "ml_events": 0,
+      "flagged": 0,
+      "top": 0.9256,
+      "flagged_control": 0,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true,
+      "unique_vectors": 3,
+      "unique_flow_signals": 1,
+      "dports": 1,
+      "distinct_scores": 3,
+      "min_score": 0.5419,
+      "port_counts": {
+        "80": 20
+      },
+      "scenario": "normal_http_download",
+      "window_start_utc": "2026-12-29T09:02:00Z"
+    },
+    "4": {
+      "rows": 41,
+      "alert_flows": 0,
+      "alerts_by_direction_and_sid": {},
+      "protocols": {
+        "TCP": 41
+      },
+      "state": {
+        "closed": 41
+      },
+      "with_reply": 41,
+      "ml_events": 1,
+      "flagged": 41,
+      "top": 0.9997,
+      "flagged_control": 41,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true,
+      "unique_vectors": 4,
+      "unique_flow_signals": 1,
+      "dports": 1,
+      "distinct_scores": 3,
+      "min_score": 0.9996,
+      "port_counts": {
+        "80": 41
+      },
+      "scenario": "normal_http_light",
+      "window_start_utc": "2026-12-29T09:04:00Z"
+    },
+    "6": {
+      "rows": 188,
+      "alert_flows": 0,
+      "alerts_by_direction_and_sid": {},
+      "protocols": {
+        "TCP": 188
+      },
+      "state": {
+        "closed": 188
+      },
+      "with_reply": 188,
+      "ml_events": 0,
+      "flagged": 0,
+      "top": 0.1046,
+      "flagged_control": 0,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true,
+      "unique_vectors": 3,
+      "unique_flow_signals": 1,
+      "dports": 1,
+      "distinct_scores": 2,
+      "min_score": 0.0971,
+      "port_counts": {
+        "80": 188
+      },
+      "scenario": "normal_http_heavy",
+      "window_start_utc": "2026-12-29T09:06:00Z"
+    },
+    "8": {
+      "rows": 20,
+      "alert_flows": 0,
+      "alerts_by_direction_and_sid": {},
+      "protocols": {
+        "TCP": 20
+      },
+      "state": {
+        "closed": 20
+      },
+      "with_reply": 20,
+      "ml_events": 0,
+      "flagged": 0,
+      "top": 0.9256,
+      "flagged_control": 0,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true,
+      "unique_vectors": 3,
+      "unique_flow_signals": 1,
+      "dports": 1,
+      "distinct_scores": 3,
+      "min_score": 0.5419,
+      "port_counts": {
+        "80": 20
+      },
+      "scenario": "normal_http_download",
+      "window_start_utc": "2026-12-29T09:08:00Z"
+    },
+    "10": {
+      "rows": 40,
+      "alert_flows": 0,
+      "alerts_by_direction_and_sid": {},
+      "protocols": {
+        "TCP": 40
+      },
+      "state": {
+        "closed": 40
+      },
+      "with_reply": 40,
+      "ml_events": 1,
+      "flagged": 40,
+      "top": 0.9997,
+      "flagged_control": 40,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true,
+      "unique_vectors": 4,
+      "unique_flow_signals": 1,
+      "dports": 1,
+      "distinct_scores": 3,
+      "min_score": 0.9997,
+      "port_counts": {
+        "80": 40
+      },
+      "scenario": "normal_http_light",
+      "window_start_utc": "2026-12-29T09:10:00Z"
+    }
+  },
+  "rows": 349,
+  "unique_input_vectors": 15,
+  "varying_columns": [
+    "src10_n",
+    "src10_maxsvc",
+    "dst10_n",
+    "dst10_maxsvc",
+    "pair10_n",
+    "pair10_maxsvc",
+    "src60_n",
+    "src60_maxsvc",
+    "dst60_n",
+    "dst60_maxsvc",
+    "pair60_n",
+    "pair60_maxsvc"
+  ],
+  "constant_columns": [
+    "unanswered",
+    "st_new",
+    "proto_tcp",
+    "proto_udp",
+    "src10_dports",
+    "src10_dips",
+    "src10_unans",
+    "src10_newst",
+    "src10_dport_entropy",
+    "dst10_dports",
+    "dst10_sips",
+    "dst10_unans",
+    "dst10_newst",
+    "dst10_dport_entropy",
+    "pair10_dports",
+    "pair10_unans",
+    "pair10_newst",
+    "src60_dports",
+    "src60_dips",
+    "src60_unans",
+    "src60_newst",
+    "src60_dport_entropy",
+    "dst60_dports",
+    "dst60_sips",
+    "dst60_unans",
+    "dst60_newst",
+    "dst60_dport_entropy",
+    "pair60_dports",
+    "pair60_unans",
+    "pair60_newst"
+  ],
+  "groups_of_identical_varying_columns": [
+    [
+      "src10_n",
+      "src10_maxsvc",
+      "dst10_n",
+      "dst10_maxsvc",
+      "pair10_n",
+      "pair10_maxsvc"
+    ],
+    [
+      "src60_n",
+      "src60_maxsvc",
+      "dst60_n",
+      "dst60_maxsvc",
+      "pair60_n",
+      "pair60_maxsvc"
+    ]
+  ],
+  "worker_skipped_replay": {
+    "malformed": 0,
+    "late": 0,
+    "over_limit": 0,
+    "events_over_limit": 0
+  }
+}

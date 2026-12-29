@@ -1,0 +1,17 @@
+2026-12-29T14:29:25.853410+07:00
+lan
+51eb06fc-e1a7-41db-ba5a-18d8938f724e
+00:0c:29:e6:0f:41
+ens33            UP             192.168.10.10/24 
+/dev/mapper/ubuntu--vg-ubuntu--lv
+
+Filesystem                        1M-blocks  Used Available Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv     3197M 2665M      350M  89% /
+366350336
+24K	/var/cache/apt
+4.0K	/var/cache/swcatalog/cache
+LISTEN 0      5      0.0.0.0:80 0.0.0.0:*
+192.0.2.1 via 192.168.10.253 dev ens33 src 192.168.10.10 uid 0 
+    cache 
+initramfs-tools install ok half-configured
+linux-image-6.8.0-155-generic install ok half-configured

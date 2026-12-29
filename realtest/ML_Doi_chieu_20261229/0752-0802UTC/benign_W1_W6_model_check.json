@@ -1,0 +1,46 @@
+{
+  "model": "flow-behaviour-v1",
+  "arm": "behaviour",
+  "feature_count": 42,
+  "suricata_columns": [],
+  "windows": {
+    "1": {
+      "rows": 41,
+      "alert_flows": 41,
+      "roles": {
+        "http": 41
+      },
+      "protocols": {
+        "TCP": 41
+      },
+      "state": {
+        "closed": 41
+      },
+      "with_reply": 41,
+      "flagged": 41,
+      "top": 0.9997,
+      "flagged_control": 41,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true
+    },
+    "6": {
+      "rows": 13,
+      "alert_flows": 13,
+      "roles": {
+        "http": 13
+      },
+      "protocols": {
+        "TCP": 13
+      },
+      "state": {
+        "closed": 13
+      },
+      "with_reply": 13,
+      "flagged": 0,
+      "top": 0.8468,
+      "flagged_control": 0,
+      "equal_scores_without_alerts": true,
+      "same_inputs_without_alerts": true
+    }
+  }
+}

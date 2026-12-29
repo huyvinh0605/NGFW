@@ -1,0 +1,6 @@
+{
+  "server": "fixture",
+  "requests": 15,
+  "stop": "finished",
+  "temporary_server_closed": true
+}

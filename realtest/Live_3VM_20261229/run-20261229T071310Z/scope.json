@@ -1,0 +1,11 @@
+{
+  "src": "192.0.2.1",
+  "dst": "192.168.10.10",
+  "port": 80,
+  "wan_only": false,
+  "benign_http": true,
+  "start": "2026-12-29T07:14:00Z",
+  "end": "2026-12-29T07:17:00Z",
+  "declaration": null,
+  "plan_sha256": null
+}

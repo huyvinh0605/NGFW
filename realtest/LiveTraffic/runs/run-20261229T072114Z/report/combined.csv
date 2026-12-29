@@ -1,0 +1,4 @@
+﻿src_ip,minute_utc,ground_truth,reference,ports,ml_status,suricata_status,ml_alerts,suricata_alerts
+192.0.2.1,2026-12-29T07:22:00Z,BENIGN,"WAN_HTTP:1,2,3,4,5",80,ok,ok,0,0
+192.0.2.1,2026-12-29T07:23:00Z,BENIGN,"WAN_HTTP:6,7,8,9,10",80,ok,ok,0,0
+192.0.2.1,2026-12-29T07:24:00Z,BENIGN,"WAN_HTTP:11,12,13,14,15",80,ok,ok,0,0

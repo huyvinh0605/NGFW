@@ -1,0 +1,260 @@
+{
+  "origin": "run-20261229T072114Z",
+  "items": [
+    {
+      "type": "flow",
+      "ts": 1798528926.937485,
+      "src_port": 36922,
+      "s": "ips",
+      "flow_id": 1774671428761539,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528939.63535,
+      "src_port": 40066,
+      "s": "ips",
+      "flow_id": 1039959922173184,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528951.040759,
+      "src_port": 52456,
+      "s": "ips",
+      "flow_id": 2145385099229295,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528963.347621,
+      "src_port": 42068,
+      "s": "ips",
+      "flow_id": 930073542601203,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528974.631796,
+      "src_port": 35024,
+      "s": "ips",
+      "flow_id": 1869119381948156,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528986.936093,
+      "src_port": 47436,
+      "s": "ips",
+      "flow_id": 642790107152381,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528999.628855,
+      "src_port": 34782,
+      "s": "ips",
+      "flow_id": 2137964336354936,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529011.03185,
+      "src_port": 38406,
+      "s": "ips",
+      "flow_id": 981220572478285,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529023.344539,
+      "src_port": 58642,
+      "s": "ips",
+      "flow_id": 2042734110378952,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529034.630287,
+      "src_port": 33030,
+      "s": "ips",
+      "flow_id": 736740573503017,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529046.939843,
+      "src_port": 45842,
+      "s": "ips",
+      "flow_id": 1784798489711385,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529059.630044,
+      "src_port": 46404,
+      "s": "ips",
+      "flow_id": 1017169931102512,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529071.029932,
+      "src_port": 50056,
+      "s": "ips",
+      "flow_id": 2098881953887575,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529083.331345,
+      "src_port": 56866,
+      "s": "ips",
+      "flow_id": 860166698908832,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798529094.634502,
+      "src_port": 37506,
+      "s": "ips",
+      "flow_id": 1880744310785500,
+      "toclient": 5
+    }
+  ],
+  "scored_windows": [
+    1798528920.0,
+    1798528980.0,
+    1798529040.0
+  ],
+  "samples": [
+    {
+      "type": "score",
+      "ts": 1798529073.670137,
+      "window": 1798528920.0,
+      "count": 65488,
+      "accepted": 64886,
+      "runs": 95
+    },
+    {
+      "type": "score",
+      "ts": 1798529083.675401,
+      "window": 1798528920.0,
+      "count": 65488,
+      "accepted": 64886,
+      "runs": 95
+    },
+    {
+      "type": "score",
+      "ts": 1798529093.685174,
+      "window": 1798528920.0,
+      "count": 65488,
+      "accepted": 64887,
+      "runs": 95
+    },
+    {
+      "type": "score",
+      "ts": 1798529103.692256,
+      "window": 1798528920.0,
+      "count": 65488,
+      "accepted": 64888,
+      "runs": 95
+    },
+    {
+      "type": "score",
+      "ts": 1798529113.698998,
+      "window": 1798528920.0,
+      "count": 65488,
+      "accepted": 64889,
+      "runs": 95
+    },
+    {
+      "type": "score",
+      "ts": 1798529123.706851,
+      "window": 1798528920.0,
+      "count": 65488,
+      "accepted": 64889,
+      "runs": 95
+    },
+    {
+      "type": "score",
+      "ts": 1798529133.797078,
+      "window": 1798528980.0,
+      "count": 65493,
+      "accepted": 64889,
+      "runs": 96
+    },
+    {
+      "type": "score",
+      "ts": 1798529143.806967,
+      "window": 1798528980.0,
+      "count": 65493,
+      "accepted": 64889,
+      "runs": 96
+    },
+    {
+      "type": "score",
+      "ts": 1798529153.813727,
+      "window": 1798528980.0,
+      "count": 65493,
+      "accepted": 64889,
+      "runs": 96
+    },
+    {
+      "type": "score",
+      "ts": 1798529163.819109,
+      "window": 1798528980.0,
+      "count": 65493,
+      "accepted": 64889,
+      "runs": 96
+    },
+    {
+      "type": "score",
+      "ts": 1798529173.82543,
+      "window": 1798528980.0,
+      "count": 65493,
+      "accepted": 64889,
+      "runs": 96
+    },
+    {
+      "type": "score",
+      "ts": 1798529183.834976,
+      "window": 1798528980.0,
+      "count": 65493,
+      "accepted": 64889,
+      "runs": 96
+    },
+    {
+      "type": "score",
+      "ts": 1798529193.964879,
+      "window": 1798529040.0,
+      "count": 65498,
+      "accepted": 64889,
+      "runs": 97
+    },
+    {
+      "type": "score",
+      "ts": 1798529203.971462,
+      "window": 1798529040.0,
+      "count": 65498,
+      "accepted": 64889,
+      "runs": 97
+    },
+    {
+      "type": "score",
+      "ts": 1798529213.97822,
+      "window": 1798529040.0,
+      "count": 65498,
+      "accepted": 64889,
+      "runs": 97
+    },
+    {
+      "type": "score",
+      "ts": 1798529223.982726,
+      "window": 1798529040.0,
+      "count": 65498,
+      "accepted": 64889,
+      "runs": 97
+    }
+  ]
+}

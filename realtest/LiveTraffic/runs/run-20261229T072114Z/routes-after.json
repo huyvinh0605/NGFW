@@ -1,0 +1,6 @@
+{
+  "wan": "192.168.10.10 via 192.0.2.253 dev ens33 src 192.0.2.1 uid 1000 \n    cache",
+  "lan": "192.0.2.1 via 192.168.10.253 dev ens33 src 192.168.10.10 uid 1000 \n    cache",
+  "fw_ens33": "192.168.10.10 from 192.0.2.1 dev ens37 table 10482 \n    cache iif ens33",
+  "fw_ens37": "192.0.2.1 from 192.168.10.10 dev ens33 table 10482 \n    cache iif ens37"
+}

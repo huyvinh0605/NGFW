@@ -1,0 +1,31 @@
+{
+  "ground_truth.csv": {
+    "sha256": "e065d0410556e3fd73ac3c0b956b3683a490ccd683dfcc99cc5fec1fc31eb303",
+    "bytes": 493
+  },
+  "ground_truth_v2.csv": {
+    "sha256": "34aef51285a3771cc88451a4595c61e10e18b319d81b84a12275d04a80b49af6",
+    "bytes": 493
+  },
+  "ground_truth_v3.csv": {
+    "sha256": "41aa96a396e7031d22a6c1942ae43794a4443882d53bb957816faa0cedf65c4b",
+    "bytes": 457
+  },
+  "evaluate.py": {
+    "sha256": "b38ef320d57b2326b91bf89bd2414444842face21dcc048f68dd2f9610a27d4d",
+    "bytes": 1759
+  },
+  "evaluation_results.txt": {
+    "sha256": "00324f4b6d4d8f03803863cfa63222388de4e9a115b41bfb63b19cf157be5f68",
+    "bytes": 1154
+  },
+  "ngfw_alerts.txt": {
+    "sha256": "23b9c0fbfb8ed8d0ab87686d3081e4aa72078403a762aa88b55bcd98b299b48e",
+    "bytes": 42
+  },
+  "orchestrator_v2.py": {
+    "sha256": "250a8b19f26e3be27aa79abe3a83167bb23e8d570fb7cbaac20193256b874c1f",
+    "bytes": 4217,
+    "included": false
+  }
+}

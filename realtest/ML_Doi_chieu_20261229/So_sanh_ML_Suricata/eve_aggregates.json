@@ -1,0 +1,802 @@
+{
+  "collected": "2026-12-29T09:46:21.294291+00:00",
+  "sensors": {
+    "ids": {
+      "inode": 657206,
+      "prefix_bytes": 137381059,
+      "unit_flows": {},
+      "src_flows": {},
+      "all_flows": {},
+      "bad_lines": 0,
+      "alerts": [],
+      "stats": {
+        "v1_01": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_02": {
+          "samples": 28,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_03": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_04": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_05": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_06": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_07": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_08": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_09": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_10": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_01": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_02": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_03": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_04": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_05": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_06": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_07": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_08": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_09": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_10": {
+          "samples": 30,
+          "alert_first": 0,
+          "alert_last": 0,
+          "alerts_suppressed_first": 0,
+          "alerts_suppressed_last": 0,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        }
+      },
+      "alert_events_by_interval": {},
+      "prefix_sha256": "cba13b24c8c4e1056721969564f0473b0cb55931ea3ff7a6b14456e10299cb85"
+    },
+    "ips": {
+      "inode": 657207,
+      "prefix_bytes": 280796503,
+      "unit_flows": {
+        "v1_01": 41,
+        "v1_02": 6,
+        "v1_03": 59822,
+        "v1_04": 2,
+        "v1_05": 65536,
+        "v1_06": 13,
+        "v1_07": 3076,
+        "v1_08": 6,
+        "v1_09": 65536,
+        "v1_10": 6,
+        "v2_01": 40,
+        "v2_02": 20,
+        "v2_03": 3000,
+        "v2_04": 41,
+        "v2_05": 3000,
+        "v2_06": 188,
+        "v2_07": 3000,
+        "v2_08": 20,
+        "v2_09": 3000,
+        "v2_10": 40
+      },
+      "src_flows": {
+        "v1_01": 41,
+        "v1_02": 6,
+        "v1_03": 59822,
+        "v1_04": 2,
+        "v1_05": 65536,
+        "v1_06": 13,
+        "v1_07": 3076,
+        "v1_08": 6,
+        "v1_09": 65536,
+        "v1_10": 6,
+        "v2_01": 40,
+        "v2_02": 20,
+        "v2_03": 3000,
+        "v2_04": 41,
+        "v2_05": 3000,
+        "v2_06": 188,
+        "v2_07": 3000,
+        "v2_08": 20,
+        "v2_09": 3000,
+        "v2_10": 40
+      },
+      "all_flows": {
+        "v1_01": 41,
+        "v1_02": 6,
+        "v1_03": 59824,
+        "v1_04": 2,
+        "v1_05": 65536,
+        "v1_06": 13,
+        "v1_07": 3079,
+        "v1_08": 6,
+        "v1_09": 65536,
+        "v1_10": 6,
+        "v2_01": 40,
+        "v2_02": 20,
+        "v2_03": 3000,
+        "v2_04": 41,
+        "v2_05": 3000,
+        "v2_06": 188,
+        "v2_07": 3000,
+        "v2_08": 20,
+        "v2_09": 3000,
+        "v2_10": 40
+      },
+      "bad_lines": 0,
+      "alerts": [
+        {
+          "sid": 3300119,
+          "signature": "🐾 - 🚨 Suspicious Python 🐍 HTTP Server - Spear Attack Possible",
+          "start": "v1_01",
+          "event_minute": "v1_01",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_01",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 41
+        },
+        {
+          "sid": 2034636,
+          "signature": "ET INFO Python SimpleHTTP ServerBanner",
+          "start": "v1_01",
+          "event_minute": "v1_01",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_01",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 41
+        },
+        {
+          "sid": 2002825,
+          "signature": "ET INFO POSSIBLE Web Crawl using Curl",
+          "start": "v1_01",
+          "event_minute": "v1_01",
+          "direction": "forward",
+          "proto": "TCP",
+          "linked_window": "v1_01",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 1
+        },
+        {
+          "sid": 3300119,
+          "signature": "🐾 - 🚨 Suspicious Python 🐍 HTTP Server - Spear Attack Possible",
+          "start": "v1_02",
+          "event_minute": "v1_02",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_02",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        },
+        {
+          "sid": 2034636,
+          "signature": "ET INFO Python SimpleHTTP ServerBanner",
+          "start": "v1_02",
+          "event_minute": "v1_02",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_02",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        },
+        {
+          "sid": 9907411,
+          "signature": "ENEL Sustained TCP connection pressure",
+          "start": "v1_03",
+          "event_minute": "v1_03",
+          "direction": "forward",
+          "proto": "TCP",
+          "linked_window": "v1_03",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        },
+        {
+          "sid": 3300119,
+          "signature": "🐾 - 🚨 Suspicious Python 🐍 HTTP Server - Spear Attack Possible",
+          "start": "v1_04",
+          "event_minute": "v1_04",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_04",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 2
+        },
+        {
+          "sid": 2034636,
+          "signature": "ET INFO Python SimpleHTTP ServerBanner",
+          "start": "v1_04",
+          "event_minute": "v1_04",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_04",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 2
+        },
+        {
+          "sid": 9907412,
+          "signature": "ENEL Sustained UDP service pressure",
+          "start": "v1_05",
+          "event_minute": "v1_05",
+          "direction": "forward",
+          "proto": "UDP",
+          "linked_window": "v1_05",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 8
+        },
+        {
+          "sid": 3300119,
+          "signature": "🐾 - 🚨 Suspicious Python 🐍 HTTP Server - Spear Attack Possible",
+          "start": "v1_06",
+          "event_minute": "v1_06",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_06",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 13
+        },
+        {
+          "sid": 2034636,
+          "signature": "ET INFO Python SimpleHTTP ServerBanner",
+          "start": "v1_06",
+          "event_minute": "v1_06",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_06",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 13
+        },
+        {
+          "sid": 2002825,
+          "signature": "ET INFO POSSIBLE Web Crawl using Curl",
+          "start": "v1_06",
+          "event_minute": "v1_06",
+          "direction": "forward",
+          "proto": "TCP",
+          "linked_window": "v1_06",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 1
+        },
+        {
+          "sid": 9907411,
+          "signature": "ENEL Sustained TCP connection pressure",
+          "start": "v1_07",
+          "event_minute": "v1_07",
+          "direction": "forward",
+          "proto": "TCP",
+          "linked_window": "v1_07",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 1
+        },
+        {
+          "sid": 3300119,
+          "signature": "🐾 - 🚨 Suspicious Python 🐍 HTTP Server - Spear Attack Possible",
+          "start": "v1_08",
+          "event_minute": "v1_08",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_08",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        },
+        {
+          "sid": 2034636,
+          "signature": "ET INFO Python SimpleHTTP ServerBanner",
+          "start": "v1_08",
+          "event_minute": "v1_08",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_08",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        },
+        {
+          "sid": 9907412,
+          "signature": "ENEL Sustained UDP service pressure",
+          "start": "v1_09",
+          "event_minute": "v1_09",
+          "direction": "forward",
+          "proto": "UDP",
+          "linked_window": "v1_09",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 8
+        },
+        {
+          "sid": 3300119,
+          "signature": "🐾 - 🚨 Suspicious Python 🐍 HTTP Server - Spear Attack Possible",
+          "start": "v1_10",
+          "event_minute": "v1_10",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_10",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        },
+        {
+          "sid": 2034636,
+          "signature": "ET INFO Python SimpleHTTP ServerBanner",
+          "start": "v1_10",
+          "event_minute": "v1_10",
+          "direction": "reply",
+          "proto": "TCP",
+          "linked_window": "v1_10",
+          "linked_source": true,
+          "linked_destination": true,
+          "alerts": 6
+        }
+      ],
+      "stats": {
+        "v1_01": {
+          "samples": 30,
+          "alert_first": 33,
+          "alert_last": 116,
+          "alerts_suppressed_first": 65818,
+          "alerts_suppressed_last": 65899,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_02": {
+          "samples": 28,
+          "alert_first": 116,
+          "alert_last": 128,
+          "alerts_suppressed_first": 65899,
+          "alerts_suppressed_last": 65911,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_03": {
+          "samples": 30,
+          "alert_first": 128,
+          "alert_last": 134,
+          "alerts_suppressed_first": 65911,
+          "alerts_suppressed_last": 125725,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_04": {
+          "samples": 30,
+          "alert_first": 134,
+          "alert_last": 138,
+          "alerts_suppressed_first": 125725,
+          "alerts_suppressed_last": 125729,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_05": {
+          "samples": 30,
+          "alert_first": 138,
+          "alert_last": 146,
+          "alerts_suppressed_first": 125729,
+          "alerts_suppressed_last": 231430,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_06": {
+          "samples": 30,
+          "alert_first": 146,
+          "alert_last": 173,
+          "alerts_suppressed_first": 231430,
+          "alerts_suppressed_last": 231455,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_07": {
+          "samples": 30,
+          "alert_first": 173,
+          "alert_last": 174,
+          "alerts_suppressed_first": 231455,
+          "alerts_suppressed_last": 234528,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_08": {
+          "samples": 30,
+          "alert_first": 174,
+          "alert_last": 186,
+          "alerts_suppressed_first": 234528,
+          "alerts_suppressed_last": 234540,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_09": {
+          "samples": 30,
+          "alert_first": 186,
+          "alert_last": 194,
+          "alerts_suppressed_first": 234540,
+          "alerts_suppressed_last": 341900,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v1_10": {
+          "samples": 30,
+          "alert_first": 194,
+          "alert_last": 206,
+          "alerts_suppressed_first": 341900,
+          "alerts_suppressed_last": 341912,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_01": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 341954,
+          "alerts_suppressed_last": 341994,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_02": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 341994,
+          "alerts_suppressed_last": 342014,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_03": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 342014,
+          "alerts_suppressed_last": 345014,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_04": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 345014,
+          "alerts_suppressed_last": 345055,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_05": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 345055,
+          "alerts_suppressed_last": 348055,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_06": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 348055,
+          "alerts_suppressed_last": 348243,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_07": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 348243,
+          "alerts_suppressed_last": 351243,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_08": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 351243,
+          "alerts_suppressed_last": 351263,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_09": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 351263,
+          "alerts_suppressed_last": 354263,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        },
+        "v2_10": {
+          "samples": 30,
+          "alert_first": 206,
+          "alert_last": 206,
+          "alerts_suppressed_first": 354263,
+          "alerts_suppressed_last": 354303,
+          "alert_queue_overflow_first": 0,
+          "alert_queue_overflow_last": 0,
+          "loaded": [
+            54738
+          ]
+        }
+      },
+      "alert_events_by_interval": {
+        "v1_01": 83,
+        "v1_02": 12,
+        "v1_03": 6,
+        "v1_04": 4,
+        "v1_05": 8,
+        "v1_06": 27,
+        "v1_07": 1,
+        "v1_08": 12,
+        "v1_09": 8,
+        "v1_10": 12
+      },
+      "prefix_sha256": "5c3d01ac169bd8f5a76aef669b5327df9684df6b39583b21bee5f3ccf078d624"
+    }
+  }
+}

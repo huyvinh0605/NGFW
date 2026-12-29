@@ -1,0 +1,18 @@
+{
+  "role": "lan",
+  "src": "192.0.2.1",
+  "dst": "192.168.10.10",
+  "port": 80,
+  "iface": "ens33",
+  "begin": 1798455030.7293255,
+  "end": 1798528633.293025,
+  "records": 15,
+  "kernel_received": 15,
+  "dropped": 0,
+  "if_dropped": 0,
+  "clock_jump_s": 73397.49961918827,
+  "error": "",
+  "snaplen": 54,
+  "sha256": "e54cad85331b8535fb6f72fb231981a42240d6d8ef1f794fe697cba405630d3e",
+  "bytes": 1074
+}

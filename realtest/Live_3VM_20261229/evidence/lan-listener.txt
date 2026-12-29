@@ -1,0 +1,12 @@
+LISTEN 0      5      0.0.0.0:80 0.0.0.0:*
+  60319       1 root     Tue Dec 29 07:17:46 2026 sshd
+  60461   60319 root     Tue Dec 29 07:21:15 2026 sshd
+  60482   60461 lan      Tue Dec 29 07:21:15 2026 sshd
+  60509   60319 root     Tue Dec 29 07:26:20 2026 sshd
+  60530   60509 lan      Tue Dec 29 07:26:22 2026 sshd
+  60566   60531 root     Tue Dec 29 07:26:40 2026 sudo
+  60570   60566 root     Tue Dec 29 07:26:43 2026 sudo
+  60571   60570 root     Tue Dec 29 07:26:43 2026 python3
+  60671   60319 root     Tue Dec 29 07:27:25 2026 sshd
+  60692   60671 lan      Tue Dec 29 07:27:25 2026 sshd
+{'http.server': True, 'test_fixture': False, 'serve': True}

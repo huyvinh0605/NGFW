@@ -1,0 +1,8 @@
+192.0.2.1 -> 192.168.10.10 on ens37 via table 10482
+192.168.10.10 -> 192.0.2.1 on ens33 via table 10482
+192.0.2.1 dev ens33 proto static scope link src 192.0.2.253 
+192.168.10.10 dev ens37 proto static scope link src 192.168.10.253 
+192.168.10.10 from 192.0.2.1 dev ens37 table 10482 
+    cache iif ens33 
+192.0.2.1 from 192.168.10.10 dev ens33 table 10482 
+    cache iif ens37 

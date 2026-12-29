@@ -1,0 +1,4 @@
+192.168.10.10 from 192.0.2.1 dev fw-lan 
+    cache iif ens33 
+192.0.2.1 from 192.168.10.10 dev fw-wan 
+    cache iif ens37 

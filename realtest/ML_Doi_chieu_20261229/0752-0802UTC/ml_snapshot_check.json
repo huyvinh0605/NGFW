@@ -1,0 +1,1120 @@
+{
+  "stats": [
+    {
+      "timestamp": "2026-12-29T07:51:35.129559+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105302
+    },
+    {
+      "timestamp": "2026-12-29T07:51:45.134218+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105312
+    },
+    {
+      "timestamp": "2026-12-29T07:51:55.139195+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105322
+    },
+    {
+      "timestamp": "2026-12-29T07:52:05.146593+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105332
+    },
+    {
+      "timestamp": "2026-12-29T07:52:15.164247+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105343
+    },
+    {
+      "timestamp": "2026-12-29T07:52:25.172844+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105353
+    },
+    {
+      "timestamp": "2026-12-29T07:52:35.183029+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105363
+    },
+    {
+      "timestamp": "2026-12-29T07:52:45.192367+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105373
+    },
+    {
+      "timestamp": "2026-12-29T07:52:55.202862+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105383
+    },
+    {
+      "timestamp": "2026-12-29T07:53:05.214480+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105393
+    },
+    {
+      "timestamp": "2026-12-29T07:53:15.221085+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105403
+    },
+    {
+      "timestamp": "2026-12-29T07:53:25.228040+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105413
+    },
+    {
+      "timestamp": "2026-12-29T07:53:35.233698+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105423
+    },
+    {
+      "timestamp": "2026-12-29T07:53:45.238667+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105433
+    },
+    {
+      "timestamp": "2026-12-29T07:53:55.245061+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105443
+    },
+    {
+      "timestamp": "2026-12-29T07:54:05.256141+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105453
+    },
+    {
+      "timestamp": "2026-12-29T07:54:15.267750+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105463
+    },
+    {
+      "timestamp": "2026-12-29T07:54:25.718042+00:00",
+      "window": "2026-12-29T07:41:00+00:00",
+      "scored": 99,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 23,
+      "uptime": 105473
+    },
+    {
+      "timestamp": "2026-12-29T07:54:35.927638+00:00",
+      "window": "2026-12-29T07:52:00+00:00",
+      "scored": 100,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 0,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105483
+    },
+    {
+      "timestamp": "2026-12-29T07:54:46.136465+00:00",
+      "window": "2026-12-29T07:52:00+00:00",
+      "scored": 100,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 2502,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105493
+    },
+    {
+      "timestamp": "2026-12-29T07:54:56.280055+00:00",
+      "window": "2026-12-29T07:52:00+00:00",
+      "scored": 100,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9815,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105504
+    },
+    {
+      "timestamp": "2026-12-29T07:55:06.287970+00:00",
+      "window": "2026-12-29T07:52:00+00:00",
+      "scored": 100,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9819,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105514
+    },
+    {
+      "timestamp": "2026-12-29T07:55:16.292772+00:00",
+      "window": "2026-12-29T07:52:00+00:00",
+      "scored": 100,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105524
+    },
+    {
+      "timestamp": "2026-12-29T07:55:26.297715+00:00",
+      "window": "2026-12-29T07:52:00+00:00",
+      "scored": 100,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105534
+    },
+    {
+      "timestamp": "2026-12-29T07:55:36.436907+00:00",
+      "window": "2026-12-29T07:53:00+00:00",
+      "scored": 101,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105544
+    },
+    {
+      "timestamp": "2026-12-29T07:55:46.443393+00:00",
+      "window": "2026-12-29T07:53:00+00:00",
+      "scored": 101,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105554
+    },
+    {
+      "timestamp": "2026-12-29T07:55:56.449856+00:00",
+      "window": "2026-12-29T07:53:00+00:00",
+      "scored": 101,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105564
+    },
+    {
+      "timestamp": "2026-12-29T07:56:06.456682+00:00",
+      "window": "2026-12-29T07:53:00+00:00",
+      "scored": 101,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105574
+    },
+    {
+      "timestamp": "2026-12-29T07:56:16.462570+00:00",
+      "window": "2026-12-29T07:53:00+00:00",
+      "scored": 101,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105584
+    },
+    {
+      "timestamp": "2026-12-29T07:56:26.468007+00:00",
+      "window": "2026-12-29T07:53:00+00:00",
+      "scored": 101,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105594
+    },
+    {
+      "timestamp": "2026-12-29T07:56:36.671437+00:00",
+      "window": "2026-12-29T07:54:00+00:00",
+      "scored": 102,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105604
+    },
+    {
+      "timestamp": "2026-12-29T07:56:46.675822+00:00",
+      "window": "2026-12-29T07:54:00+00:00",
+      "scored": 102,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105614
+    },
+    {
+      "timestamp": "2026-12-29T07:56:56.831078+00:00",
+      "window": "2026-12-29T07:54:00+00:00",
+      "scored": 102,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105624
+    },
+    {
+      "timestamp": "2026-12-29T07:57:07.279968+00:00",
+      "window": "2026-12-29T07:54:00+00:00",
+      "scored": 102,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 9824,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105635
+    },
+    {
+      "timestamp": "2026-12-29T07:57:17.832185+00:00",
+      "window": "2026-12-29T07:54:00+00:00",
+      "scored": 102,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25341,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105645
+    },
+    {
+      "timestamp": "2026-12-29T07:57:27.842936+00:00",
+      "window": "2026-12-29T07:54:00+00:00",
+      "scored": 102,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105655
+    },
+    {
+      "timestamp": "2026-12-29T07:57:38.009340+00:00",
+      "window": "2026-12-29T07:55:00+00:00",
+      "scored": 103,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105665
+    },
+    {
+      "timestamp": "2026-12-29T07:57:48.016516+00:00",
+      "window": "2026-12-29T07:55:00+00:00",
+      "scored": 103,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105675
+    },
+    {
+      "timestamp": "2026-12-29T07:57:58.021683+00:00",
+      "window": "2026-12-29T07:55:00+00:00",
+      "scored": 103,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105685
+    },
+    {
+      "timestamp": "2026-12-29T07:58:08.028265+00:00",
+      "window": "2026-12-29T07:55:00+00:00",
+      "scored": 103,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105695
+    },
+    {
+      "timestamp": "2026-12-29T07:58:18.034196+00:00",
+      "window": "2026-12-29T07:55:00+00:00",
+      "scored": 103,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105705
+    },
+    {
+      "timestamp": "2026-12-29T07:58:28.043156+00:00",
+      "window": "2026-12-29T07:55:00+00:00",
+      "scored": 103,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105715
+    },
+    {
+      "timestamp": "2026-12-29T07:58:38.498223+00:00",
+      "window": "2026-12-29T07:56:00+00:00",
+      "scored": 104,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105726
+    },
+    {
+      "timestamp": "2026-12-29T07:58:48.505838+00:00",
+      "window": "2026-12-29T07:56:00+00:00",
+      "scored": 104,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105736
+    },
+    {
+      "timestamp": "2026-12-29T07:58:58.511103+00:00",
+      "window": "2026-12-29T07:56:00+00:00",
+      "scored": 104,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105746
+    },
+    {
+      "timestamp": "2026-12-29T07:59:08.516136+00:00",
+      "window": "2026-12-29T07:56:00+00:00",
+      "scored": 104,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105756
+    },
+    {
+      "timestamp": "2026-12-29T07:59:18.519491+00:00",
+      "window": "2026-12-29T07:56:00+00:00",
+      "scored": 104,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105766
+    },
+    {
+      "timestamp": "2026-12-29T07:59:28.523493+00:00",
+      "window": "2026-12-29T07:56:00+00:00",
+      "scored": 104,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105776
+    },
+    {
+      "timestamp": "2026-12-29T07:59:38.671580+00:00",
+      "window": "2026-12-29T07:57:00+00:00",
+      "scored": 105,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105786
+    },
+    {
+      "timestamp": "2026-12-29T07:59:48.675843+00:00",
+      "window": "2026-12-29T07:57:00+00:00",
+      "scored": 105,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105796
+    },
+    {
+      "timestamp": "2026-12-29T07:59:58.680658+00:00",
+      "window": "2026-12-29T07:57:00+00:00",
+      "scored": 105,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105806
+    },
+    {
+      "timestamp": "2026-12-29T08:00:08.685528+00:00",
+      "window": "2026-12-29T07:57:00+00:00",
+      "scored": 105,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105816
+    },
+    {
+      "timestamp": "2026-12-29T08:00:18.689589+00:00",
+      "window": "2026-12-29T07:57:00+00:00",
+      "scored": 105,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105826
+    },
+    {
+      "timestamp": "2026-12-29T08:00:28.696783+00:00",
+      "window": "2026-12-29T07:57:00+00:00",
+      "scored": 105,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 24,
+      "uptime": 105836
+    },
+    {
+      "timestamp": "2026-12-29T08:00:38.895290+00:00",
+      "window": "2026-12-29T07:58:00+00:00",
+      "scored": 106,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105846
+    },
+    {
+      "timestamp": "2026-12-29T08:00:48.900211+00:00",
+      "window": "2026-12-29T07:58:00+00:00",
+      "scored": 106,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105856
+    },
+    {
+      "timestamp": "2026-12-29T08:00:59.095617+00:00",
+      "window": "2026-12-29T07:58:00+00:00",
+      "scored": 106,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105866
+    },
+    {
+      "timestamp": "2026-12-29T08:01:09.496075+00:00",
+      "window": "2026-12-29T07:58:00+00:00",
+      "scored": 106,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 25360,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105877
+    },
+    {
+      "timestamp": "2026-12-29T08:01:19.828199+00:00",
+      "window": "2026-12-29T07:58:00+00:00",
+      "scored": 106,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105887
+    },
+    {
+      "timestamp": "2026-12-29T08:01:29.832619+00:00",
+      "window": "2026-12-29T07:58:00+00:00",
+      "scored": 106,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105897
+    },
+    {
+      "timestamp": "2026-12-29T08:01:39.980948+00:00",
+      "window": "2026-12-29T07:59:00+00:00",
+      "scored": 107,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105907
+    },
+    {
+      "timestamp": "2026-12-29T08:01:49.986017+00:00",
+      "window": "2026-12-29T07:59:00+00:00",
+      "scored": 107,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105917
+    },
+    {
+      "timestamp": "2026-12-29T08:01:59.994219+00:00",
+      "window": "2026-12-29T07:59:00+00:00",
+      "scored": 107,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105927
+    },
+    {
+      "timestamp": "2026-12-29T08:02:09.999275+00:00",
+      "window": "2026-12-29T07:59:00+00:00",
+      "scored": 107,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105937
+    },
+    {
+      "timestamp": "2026-12-29T08:02:20.007271+00:00",
+      "window": "2026-12-29T07:59:00+00:00",
+      "scored": 107,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105947
+    },
+    {
+      "timestamp": "2026-12-29T08:02:30.012239+00:00",
+      "window": "2026-12-29T08:00:00+00:00",
+      "scored": 108,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105957
+    },
+    {
+      "timestamp": "2026-12-29T08:02:40.773367+00:00",
+      "window": "2026-12-29T08:00:00+00:00",
+      "scored": 108,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105968
+    },
+    {
+      "timestamp": "2026-12-29T08:02:50.779280+00:00",
+      "window": "2026-12-29T08:00:00+00:00",
+      "scored": 108,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105978
+    },
+    {
+      "timestamp": "2026-12-29T08:03:00.784311+00:00",
+      "window": "2026-12-29T08:00:00+00:00",
+      "scored": 108,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105988
+    },
+    {
+      "timestamp": "2026-12-29T08:03:10.790145+00:00",
+      "window": "2026-12-29T08:00:00+00:00",
+      "scored": 108,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 105998
+    },
+    {
+      "timestamp": "2026-12-29T08:03:20.795975+00:00",
+      "window": "2026-12-29T08:00:00+00:00",
+      "scored": 108,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106008
+    },
+    {
+      "timestamp": "2026-12-29T08:03:30.804908+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106018
+    },
+    {
+      "timestamp": "2026-12-29T08:03:40.890742+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106028
+    },
+    {
+      "timestamp": "2026-12-29T08:03:50.897654+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106038
+    },
+    {
+      "timestamp": "2026-12-29T08:04:00.904594+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106048
+    },
+    {
+      "timestamp": "2026-12-29T08:04:10.910663+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106058
+    },
+    {
+      "timestamp": "2026-12-29T08:04:20.917790+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106068
+    },
+    {
+      "timestamp": "2026-12-29T08:04:30.925409+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106078
+    },
+    {
+      "timestamp": "2026-12-29T08:04:40.933221+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106088
+    },
+    {
+      "timestamp": "2026-12-29T08:04:50.942508+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106098
+    },
+    {
+      "timestamp": "2026-12-29T08:05:00.950943+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106108
+    },
+    {
+      "timestamp": "2026-12-29T08:05:10.963146+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106118
+    },
+    {
+      "timestamp": "2026-12-29T08:05:20.971935+00:00",
+      "window": "2026-12-29T08:01:00+00:00",
+      "scored": 109,
+      "skipped": {
+        "malformed": 0,
+        "late": 0,
+        "over_limit": 40896,
+        "events_over_limit": 0
+      },
+      "alerts": 25,
+      "uptime": 106128
+    }
+  ],
+  "events": [
+    {
+      "line": 7772,
+      "timestamp": "2026-12-29T07:52:10.658486+0000",
+      "source": "192.0.2.1",
+      "destination": "192.168.10.10",
+      "protocol": "TCP",
+      "port": 80,
+      "window": "2026-12-29T07:52:00+00:00",
+      "emitted": "2026-12-29T07:54:30.656974+00:00",
+      "label": "MALICIOUS",
+      "confidence": 0.9997,
+      "flows": 41,
+      "model": "flow-behaviour-v1"
+    },
+    {
+      "line": 7809,
+      "timestamp": "2026-12-29T07:58:17.932457+0000",
+      "source": "192.0.2.1",
+      "destination": "192.168.10.10",
+      "protocol": "TCP",
+      "port": 80,
+      "window": "2026-12-29T07:58:00+00:00",
+      "emitted": "2026-12-29T08:00:30.891977+00:00",
+      "label": "MALICIOUS",
+      "confidence": 0.9998,
+      "flows": 3048,
+      "model": "flow-behaviour-v1"
+    }
+  ],
+  "snapshot": "2026-12-29T08:05:21.364414+00:00",
+  "path": "/var/lib/ngfw/inspection/ml/events.json",
+  "bytes": 2589714,
+  "inode": 657457,
+  "sha256": "92885142642110394b31785a790dc93857d18041aac5237585d77e4827191903",
+  "pid": "1377",
+  "worker_sha256": "a4347df44c9bbe49a66a8885b92014088aff02843574bb8fad1e1174f34411db"
+}

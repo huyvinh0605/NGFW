@@ -1,0 +1,4 @@
+﻿src_ip,minute_utc,ports,dst_ip,ground_truth,tx_syn,tx_certain,tx_edge,reference,reason,shift_seconds,clock_bound_s,http_attempts,matched_sockets,http_responses,http_2xx,http_failures,lan_syn,lan_status,flows,ml_alerts,ids_alerts,ips_alerts,suricata_alerts,ml_status,ids_status,ips_status,suricata_status
+192.0.2.1,2026-12-29T07:14:00Z,80,192.168.10.10,UNKNOWN,0,0,0,,clock_unstable|partial_capture|no_confirmed_syn|no_client_record|unattributed_syn,36589.379476,36589.363745,0,0,0,0,0,0,clock_unstable,5,0,0,0,0,ok,ok,ok,ok
+192.0.2.1,2026-12-29T07:15:00Z,80,192.168.10.10,UNKNOWN,0,0,0,,clock_unstable|partial_capture|no_confirmed_syn|no_client_record|unattributed_syn,36589.379476,36589.363745,0,0,0,0,0,0,clock_unstable,5,0,0,0,0,ok,ok,ok,ok
+192.0.2.1,2026-12-29T07:16:00Z,80,192.168.10.10,UNKNOWN,0,0,0,,clock_unstable|partial_capture|no_confirmed_syn|no_client_record|unattributed_syn,36589.379476,36589.363745,0,0,0,0,0,0,clock_unstable,5,0,0,0,0,ok,ok,ok,ok

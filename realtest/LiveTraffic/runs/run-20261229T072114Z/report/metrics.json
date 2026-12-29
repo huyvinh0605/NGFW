@@ -1,0 +1,34 @@
+[
+  {
+    "dataset": "current",
+    "engine": "ML",
+    "positive": 0,
+    "negative": 3,
+    "excluded": 0,
+    "TP": null,
+    "TN": 3,
+    "FP": 0,
+    "FN": null,
+    "Accuracy": null,
+    "Precision": null,
+    "Recall": null,
+    "F1": null,
+    "FPR": 0.0
+  },
+  {
+    "dataset": "current",
+    "engine": "Suricata",
+    "positive": 0,
+    "negative": 3,
+    "excluded": 0,
+    "TP": null,
+    "TN": 3,
+    "FP": 0,
+    "FN": null,
+    "Accuracy": null,
+    "Precision": null,
+    "Recall": null,
+    "F1": null,
+    "FPR": 0.0
+  }
+]

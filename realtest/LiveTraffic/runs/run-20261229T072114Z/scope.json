@@ -1,0 +1,17 @@
+{
+  "src": "192.0.2.1",
+  "dst": "192.168.10.10",
+  "port": 80,
+  "wan_only": false,
+  "benign_http": true,
+  "start": "2026-12-29T07:22:00Z",
+  "end": "2026-12-29T07:25:00Z",
+  "plan_sha256": null,
+  "declaration": null,
+  "client": [
+    "curl",
+    "8.5.0"
+  ],
+  "planned_label": "BENIGN",
+  "require_independent_capture": true
+}

@@ -1,0 +1,7 @@
+{
+  "wan_syn": 15,
+  "lan_syn": 15,
+  "forwarded_syn_matches": 15,
+  "unique_client_ports": 15,
+  "http_2xx": 15
+}

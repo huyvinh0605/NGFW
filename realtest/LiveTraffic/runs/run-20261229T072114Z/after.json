@@ -1,0 +1,81 @@
+{
+  "kind": "end",
+  "files": {
+    "ips": [
+      657207,
+      147544609,
+      false
+    ],
+    "ids": [
+      657206,
+      105331363,
+      false
+    ],
+    "ml": [
+      657457,
+      2513680,
+      false
+    ]
+  },
+  "epoch": 1798529280.250508,
+  "counters": {
+    "available": true,
+    "entries": [
+      {
+        "kind": "risk",
+        "table": "enel_risk_v1",
+        "chain": "inspect",
+        "name": "",
+        "handle": 4,
+        "packets": 0,
+        "bytes": 0
+      },
+      {
+        "kind": "risk",
+        "table": "enel_risk_v1",
+        "chain": "inspect",
+        "name": "",
+        "handle": 5,
+        "packets": 0,
+        "bytes": 0
+      },
+      {
+        "kind": "early",
+        "table": "enel_risk_v1",
+        "chain": "early",
+        "name": "",
+        "handle": 9,
+        "packets": 45,
+        "bytes": 2700
+      },
+      {
+        "kind": "early",
+        "table": "enel_risk_v1",
+        "chain": "early",
+        "name": "",
+        "handle": 12,
+        "packets": 0,
+        "bytes": 0
+      },
+      {
+        "kind": "risk",
+        "table": "enel_risk_v1",
+        "chain": "pressure_0",
+        "name": "",
+        "handle": 10,
+        "packets": 0,
+        "bytes": 0
+      },
+      {
+        "kind": "risk",
+        "table": "enel_risk_v1",
+        "chain": "pressure_1",
+        "name": "",
+        "handle": 13,
+        "packets": 0,
+        "bytes": 0
+      }
+    ],
+    "truncated": false
+  }
+}

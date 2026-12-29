@@ -1,0 +1,324 @@
+{
+  "origin": "run-20261229T071310Z",
+  "items": [
+    {
+      "type": "flow",
+      "ts": 1798528445.05109,
+      "src_port": 59817,
+      "s": "ips",
+      "flow_id": 1626808290162730,
+      "toclient": 6
+    },
+    {
+      "type": "flow",
+      "ts": 1798528456.043614,
+      "src_port": 36475,
+      "s": "ips",
+      "flow_id": 187323393165097,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528469.037822,
+      "src_port": 59715,
+      "s": "ips",
+      "flow_id": 1569822609139571,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528481.046434,
+      "src_port": 41499,
+      "s": "ips",
+      "flow_id": 480909928076481,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528492.063791,
+      "src_port": 48309,
+      "s": "ips",
+      "flow_id": 1399880263646230,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528505.041176,
+      "src_port": 43581,
+      "s": "ips",
+      "flow_id": 458328391380443,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528516.036091,
+      "src_port": 40569,
+      "s": "ips",
+      "flow_id": 1280910327482672,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528529.037266,
+      "src_port": 51049,
+      "s": "ips",
+      "flow_id": 441534291847855,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528541.039448,
+      "src_port": 56141,
+      "s": "ips",
+      "flow_id": 1576806849271614,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528552.047356,
+      "src_port": 44469,
+      "s": "ips",
+      "flow_id": 203395841916296,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528565.040865,
+      "src_port": 52921,
+      "s": "ips",
+      "flow_id": 1582891526138272,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528576.040102,
+      "src_port": 57019,
+      "s": "ips",
+      "flow_id": 172237072328593,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528589.047421,
+      "src_port": 55013,
+      "s": "ips",
+      "flow_id": 1611048396970580,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528601.038936,
+      "src_port": 40163,
+      "s": "ips",
+      "flow_id": 448706314794730,
+      "toclient": 5
+    },
+    {
+      "type": "flow",
+      "ts": 1798528612.04068,
+      "src_port": 51867,
+      "s": "ips",
+      "flow_id": 1300623317324461,
+      "toclient": 5
+    }
+  ],
+  "scored_windows": [
+    1798528440.0,
+    1798528500.0,
+    1798528560.0
+  ],
+  "samples": [
+    {
+      "type": "score",
+      "ts": 1798528592.764886,
+      "window": 1798528440.0,
+      "count": 65458,
+      "accepted": 64856,
+      "runs": 89
+    },
+    {
+      "type": "score",
+      "ts": 1798528602.773931,
+      "window": 1798528440.0,
+      "count": 65458,
+      "accepted": 64857,
+      "runs": 89
+    },
+    {
+      "type": "score",
+      "ts": 1798528612.78213,
+      "window": 1798528440.0,
+      "count": 65458,
+      "accepted": 64857,
+      "runs": 89
+    },
+    {
+      "type": "score",
+      "ts": 1798528622.790238,
+      "window": 1798528440.0,
+      "count": 65458,
+      "accepted": 64858,
+      "runs": 89
+    },
+    {
+      "type": "score",
+      "ts": 1798528632.797907,
+      "window": 1798528440.0,
+      "count": 65458,
+      "accepted": 64859,
+      "runs": 89
+    },
+    {
+      "type": "score",
+      "ts": 1798528642.801879,
+      "window": 1798528440.0,
+      "count": 65458,
+      "accepted": 64859,
+      "runs": 89
+    },
+    {
+      "type": "score",
+      "ts": 1798528652.888654,
+      "window": 1798528500.0,
+      "count": 65463,
+      "accepted": 64859,
+      "runs": 90
+    },
+    {
+      "type": "score",
+      "ts": 1798528662.89371,
+      "window": 1798528500.0,
+      "count": 65463,
+      "accepted": 64859,
+      "runs": 90
+    },
+    {
+      "type": "score",
+      "ts": 1798528672.899794,
+      "window": 1798528500.0,
+      "count": 65463,
+      "accepted": 64859,
+      "runs": 90
+    },
+    {
+      "type": "score",
+      "ts": 1798528682.907735,
+      "window": 1798528500.0,
+      "count": 65463,
+      "accepted": 64859,
+      "runs": 90
+    },
+    {
+      "type": "score",
+      "ts": 1798528692.91538,
+      "window": 1798528500.0,
+      "count": 65463,
+      "accepted": 64859,
+      "runs": 90
+    },
+    {
+      "type": "score",
+      "ts": 1798528702.922107,
+      "window": 1798528500.0,
+      "count": 65463,
+      "accepted": 64860,
+      "runs": 90
+    },
+    {
+      "type": "score",
+      "ts": 1798528713.011597,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64860,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528723.017169,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64861,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528733.02224,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64862,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528743.029831,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64863,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528753.037567,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64864,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528763.045081,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64865,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528773.050907,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64866,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528783.056076,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64866,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528793.063793,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64867,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528803.070066,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64868,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528813.075612,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64869,
+      "runs": 91
+    },
+    {
+      "type": "score",
+      "ts": 1798528823.082286,
+      "window": 1798528560.0,
+      "count": 65468,
+      "accepted": 64870,
+      "runs": 91
+    }
+  ]
+}

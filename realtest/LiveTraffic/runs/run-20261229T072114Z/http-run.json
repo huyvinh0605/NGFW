@@ -1,0 +1,14 @@
+{
+  "server": "fixture",
+  "requests": 15,
+  "stop": "finished",
+  "temporary_server_closed": true,
+  "tool": "curl",
+  "offsets": [
+    6.9,
+    19.6,
+    31.0,
+    43.3,
+    54.6
+  ]
+}

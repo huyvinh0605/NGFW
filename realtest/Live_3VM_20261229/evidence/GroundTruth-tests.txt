@@ -1,0 +1,47 @@
+test_boundary_with_conflicting_neighbor (test_external.External.test_boundary_with_conflicting_neighbor) ... ok
+test_controller_isolates_sources_and_failures (test_external.External.test_controller_isolates_sources_and_failures) ... ok
+test_count_mismatch_stays_in_its_own_interval (test_external.External.test_count_mismatch_stays_in_its_own_interval) ... ok
+test_empty_real_wan_capture_cannot_receive_attack_label (test_external.External.test_empty_real_wan_capture_cannot_receive_attack_label) ... ok
+test_interactive_file_import (test_external.External.test_interactive_file_import) ... ok
+test_missing_count_keeps_attribution_explicit (test_external.External.test_missing_count_keeps_attribution_explicit) ... ok
+test_mixed_and_overlapping_tool_names (test_external.External.test_mixed_and_overlapping_tool_names) ... ok
+test_multi_format_wan_clock_no_alerts_and_coverage (test_external.External.test_multi_format_wan_clock_no_alerts_and_coverage) ... ok
+test_no_operator_claim_without_declaration (test_external.External.test_no_operator_claim_without_declaration) ... ok
+test_no_relabeling_of_http_or_registered_plan (test_external.External.test_no_relabeling_of_http_or_registered_plan) ... ok
+test_no_retroactive_operator_claim (test_external.External.test_no_retroactive_operator_claim) ... ok
+test_original_unknown_and_operator_separated (test_external.External.test_original_unknown_and_operator_separated) ... ok
+test_seal_incomplete_loss_and_no_reference (test_external.External.test_seal_incomplete_loss_and_no_reference) ... ok
+test_strict_schema_and_rejection (test_external.External.test_strict_schema_and_rejection) ... ok
+test_uncovered_syn (test_external.External.test_uncovered_syn) ... ok
+test_unverified_count_outside_capture (test_external.External.test_unverified_count_outside_capture) ... ok
+test_clock_and_loss (test_groundtruth.Quality.test_clock_and_loss) ... ok
+test_controller_end_to_end_simulated_transport (test_groundtruth.Quality.test_controller_end_to_end_simulated_transport) ... ok
+test_edge_and_mixed (test_groundtruth.Quality.test_edge_and_mixed) ... ok
+test_ignore_reverse_and_late_emission (test_groundtruth.Quality.test_ignore_reverse_and_late_emission) ... ok
+test_old_alert_alignment (test_groundtruth.Quality.test_old_alert_alignment) ... ok
+test_plan_window_only (test_groundtruth.Quality.test_plan_window_only) ... ok
+test_real_endpoint_headers (test_groundtruth.Quality.test_real_endpoint_headers) ... ok
+test_registered_ledger_change (test_groundtruth.Quality.test_registered_ledger_change) ... ok
+test_rotation_and_missing_stats (test_groundtruth.Quality.test_rotation_and_missing_stats) ... ok
+test_scan_only_new_complete_rows (test_groundtruth.Quality.test_scan_only_new_complete_rows) ... ok
+test_scope_and_overlap (test_groundtruth.Quality.test_scope_and_overlap) ... ok
+test_sensor_coverage (test_groundtruth.Quality.test_sensor_coverage) ... ok
+test_short_frame (test_groundtruth.Quality.test_short_frame) ... ok
+test_tamper (test_groundtruth.Quality.test_tamper) ... ok
+test_unlabelled_then_separate_ledger (test_groundtruth.Quality.test_unlabelled_then_separate_ledger) ... ok
+test_unscored_minute_with_no_alert (test_groundtruth.Quality.test_unscored_minute_with_no_alert) ... ok
+test_verified_baseline (test_groundtruth.Quality.test_verified_baseline) ... ok
+test_wan_alone_never_scores (test_groundtruth.Quality.test_wan_alone_never_scores) ... ok
+test_auto_label_and_combined (test_http.HTTPTests.test_auto_label_and_combined) ... ok
+test_client_stops_on_failure (test_http.HTTPTests.test_client_stops_on_failure) ... ok
+test_conflicting_reference_guard (test_http.HTTPTests.test_conflicting_reference_guard) ... ok
+test_existing_owner_untouched (test_http.HTTPTests.test_existing_owner_untouched) ... ok
+test_get_head_static (test_http.HTTPTests.test_get_head_static) ... ok
+test_mixed_traffic_loss_unknown (test_http.HTTPTests.test_mixed_traffic_loss_unknown) ... ok
+test_operator_analysis_separate (test_http.HTTPTests.test_operator_analysis_separate) ... ok
+test_schedule (test_http.HTTPTests.test_schedule) ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 7.254s
+
+OK
