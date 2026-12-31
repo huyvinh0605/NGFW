@@ -6,6 +6,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features as FT
@@ -54,6 +55,20 @@ class FlowTest(unittest.TestCase):
         with_alert, without = SE.score(bundle, d), SE.score(bundle, d.assign(alert=False))
         np.testing.assert_array_equal(with_alert.confidence, without.confidence)
         self.assertTrue(with_alert.malicious[with_alert.alert].all())
+
+    def test_v2_separates_floods_from_a_repetitive_client(self):
+        bundle = joblib.load(SE.DEFAULT_MODEL.with_name("flow-behaviour-v2.joblib"))
+
+        def flagged(n, port, proto, state, reply):
+            t0 = 1_767_225_602_000_000_000 + np.arange(n) * (38_000_000_000 // n)
+            d = pd.DataFrame({"src_ip": "192.0.2.1", "dest_ip": "192.168.10.10", "dest_port": port, "proto": proto, "state": state,
+                              "pkts_toclient": reply, "t0": t0, "alert": False})
+            return SE.score(bundle, d).malicious.any()
+
+        self.assertTrue(flagged(3000, 80, "TCP", "new", 0))
+        self.assertTrue(flagged(3000, 53, "UDP", "new", 0))
+        for n in (6, 20, 40, 188):
+            self.assertFalse(flagged(n, 80, "TCP", "closed", 5), n)
 
 
 if __name__ == "__main__":

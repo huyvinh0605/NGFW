@@ -15,6 +15,7 @@ Protocol (fixed before the first run):
 * Threshold: 99.9th percentile of out-of-fold scores of *training* benign flows (folds = capture hours), >= 0.5.
 * "- Attempted" and UNMATCHED flows are never trained on or counted, but stay in the window aggregates.
 * Unit = (source IP, 60 s), what an operator triages.
+* `--synthetic` (export of `behaviour` only) adds the episodes of synth.py to the training rows: flow-behaviour-v2.
 """
 from __future__ import annotations
 
@@ -93,12 +94,17 @@ def fit(X: pd.DataFrame, y: np.ndarray, arm: str) -> HistGradientBoostingClassif
         early_stopping=False, random_state=SEED).fit(X, y, sample_weight=w)
 
 
-def fit_with_threshold(meta, X, days, arm):
+def fit_with_threshold(meta, X, days, arm, extra=None):
     rows = training_rows(meta, days, np.random.default_rng(SEED))
     Xt = X.loc[rows, columns(arm, X)].reset_index(drop=True)
     y = meta["attack"].to_numpy()[rows]
-    oof = np.zeros(len(rows))
-    groups = meta["hour"].cat.codes.to_numpy()[rows]
+    groups = meta["hour"].cat.codes.to_numpy()[rows].astype(int)
+    if extra is not None:
+        m, Xs = extra
+        Xt = pd.concat([Xt, Xs[list(Xt)]], ignore_index=True)
+        y = np.concatenate([y, m["attack"].to_numpy()])
+        groups = np.concatenate([groups, groups.max() + 1 + m["chunk"].to_numpy()])
+    oof = np.zeros(len(y))
     for tr, va in GroupKFold(min(4, len(np.unique(groups)))).split(Xt, y, groups):
         if y[tr].any():
             oof[va] = fit(Xt.iloc[tr], y[tr], arm).predict_proba(Xt.iloc[va])[:, 1]
@@ -158,11 +164,17 @@ def bootstrap(units: pd.DataFrame, base: str = "suricata", draws: int = 2000) ->
     return res
 
 
-def export(meta, X, arm: str, path: Path) -> dict:
-    model, thr = fit_with_threshold(meta, X, ["2017-monday"] + DAYS17, arm)
+def synthetic_rows(path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    import synth
+    d = pd.read_parquet(path, columns=synth.COLS[:-1] + ["suri"], filters=[("day", "==", "2017-monday"), ("label", "==", "BENIGN")])
+    return synth.training_set(d.rename(columns={"suri": "alert"}).reset_index(drop=True))
+
+
+def export(meta, X, arm: str, path: Path, extra=None) -> dict:
+    model, thr = fit_with_threshold(meta, X, ["2017-monday"] + DAYS17, arm, extra)
     path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": model, "threshold": thr, "columns": columns(arm, X), "arm": arm,
-                 "sklearn": sklearn.__version__, "trained_on": "CIC-IDS2017 Mon-Fri"}, path, compress=3)
+                 "sklearn": sklearn.__version__, "trained_on": "CIC-IDS2017 Mon-Fri" + (" + synth.py" if extra is not None else "")}, path, compress=3)
     print(f"model: {path} ({arm}) {path.stat().st_size / 1e6:.1f} MB, threshold {thr:.4f}")
     return {"selected": arm, "threshold": thr, "sklearn": sklearn.__version__, "features": columns(arm, X)}
 
@@ -173,12 +185,16 @@ def main() -> None:
     ap.add_argument("--results", type=Path, help="where the evaluation is written; required unless --export-only")
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--export-only", choices=CANDIDATES, metavar="ARM", help=f"skip the evaluation and train ARM ({', '.join(CANDIDATES)}) for export")
+    ap.add_argument("--synthetic", action="store_true", help="add the flows of synth.py to the training rows; needs --export-only behaviour")
     a = ap.parse_args()
+    if a.synthetic and a.export_only != "behaviour":
+        ap.error("--synthetic needs --export-only behaviour")
     if not a.export_only and a.results is None:
         ap.error("--results is required unless --export-only is given")
+    extra = synthetic_rows(a.flows) if a.synthetic else None
     meta, X = load(a.flows)
     if a.export_only:
-        export(meta, X, a.export_only, a.model)
+        export(meta, X, a.export_only, a.model, extra)
         return
     a.results.mkdir(parents=True, exist_ok=True)
     out = {"metrics": [], "per_label": [], "units": []}
