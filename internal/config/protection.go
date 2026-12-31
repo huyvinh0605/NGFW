@@ -14,7 +14,7 @@ func ValidateProtection(c domain.Config) []string {
 	var errs []string
 	for _, p := range c.Profiles {
 		if p.FlowML != nil && p.FlowML.Mode != "OFF" {
-			errs = append(errs, "profile "+p.ID+" flow_ml.mode: ML implementation is deferred; only OFF is supported")
+			errs = append(errs, "profile "+p.ID+" flow_ml.mode: per-profile ML modes are not supported; use protection.flow_ml.enabled for alert-only ML")
 		}
 	}
 	p := c.Protection
@@ -23,9 +23,6 @@ func ValidateProtection(c domain.Config) []string {
 	}
 	if p.SchemaVersion != 1 {
 		errs = append(errs, "protection.schema_version: must be 1")
-	}
-	if p.FlowML != nil && p.FlowML.Enabled {
-		errs = append(errs, "protection.flow_ml.enabled: ML implementation is deferred")
 	}
 	a := p.Admission
 	if a == nil {

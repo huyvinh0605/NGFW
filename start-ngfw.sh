@@ -9,6 +9,10 @@ ui=/opt/enel/frontend
 entry=$bin/start-ngfw.sh
 services=(ngfw-suricata-ids.service ngfw-suricata-ips.service ngfw-suricata-retention.timer ngfw-engine.service ngfw-api.service enel-ui.service)
 
+# Optional: alert-only flow classifier. The firewall must start without it.
+flow_ml=/opt/enel/flow-ml
+flow_ml_unit=ngfw-flow-ml.service
+
 die() { printf '%s\n' "ENEL: $*" >&2; exit 1; }
 
 usage() {
@@ -308,22 +312,29 @@ check_topology() {
 }
 
 install_inspection() {
-  local config=$1 build=$2 home_net mode hash epoch
+  local config=$1 build=$2 home_net external_net mode hash epoch
   install -d -m 0750 -o root -g ngfw-inspect "$etc/inspection" "$etc/inspection/rules" "$state/inspection"
   home_net=$(jq -er '[.interfaces[] | select(.admin_state != false and .zone_id != "wan") |
     .ipv4_addresses[]? | select(contains(":") | not)] | unique |
     if length == 0 then "any" else "[" + join(",") + "]" end' "$config")
+  # local-rate.rules match $EXTERNAL_NET -> $HOME_NET. With EXTERNAL_NET=any they also fire on
+  # internal hosts. Negating HOME_NET is only valid once HOME_NET is concrete ("!any" is invalid).
+  external_net='!$HOME_NET'
+  [[ $home_net != any ]] || external_net=any
   for mode in ids ips; do
     install -d -m 0750 -o ngfw-inspect -g ngfw-inspect "$state/inspection/$mode"
-    sed "s|HOME_NET: \"any\"|HOME_NET: \"$home_net\"|" "deploy/inspection/$mode.yaml" > "$build/$mode.yaml"
+    sed -e "s|HOME_NET: \"any\"|HOME_NET: \"$home_net\"|" \
+      -e "s|EXTERNAL_NET: \"any\"|EXTERNAL_NET: \"$external_net\"|" \
+      "deploy/inspection/$mode.yaml" > "$build/$mode.yaml"
     install -m 0640 -o root -g ngfw-inspect "$build/$mode.yaml" "$etc/inspection/$mode.yaml"
     install -m 0640 -o root -g ngfw-inspect "deploy/inspection/$mode-demo.rules" "$etc/inspection/rules/"
   done
-  install -m 0640 -o root -g ngfw-inspect deploy/inspection/app-discovery.rules "$etc/inspection/rules/"
+  install -m 0640 -o root -g ngfw-inspect deploy/inspection/app-discovery.rules \
+    deploy/inspection/local-rate.rules "$etc/inspection/rules/"
   cp deploy/inspection/manifest.json "$build/sensors.json"
   for mode in ids ips; do
     hash=$(sha256sum "$etc/inspection/$mode.yaml" "$etc/inspection/rules/app-discovery.rules" \
-      "$etc/inspection/rules/$mode-demo.rules" | sha256sum | cut -d' ' -f1)
+      "$etc/inspection/rules/$mode-demo.rules" "$etc/inspection/rules/local-rate.rules" | sha256sum | cut -d' ' -f1)
     epoch=$(cat /proc/sys/kernel/random/uuid)
     jq --arg mode "$mode" --arg hash "$hash" --arg epoch "$epoch" \
       '(.sensors[] | select(.id == $mode)) |= (.config_hash = $hash | .epoch = $epoch)' \
@@ -335,6 +346,21 @@ install_inspection() {
   for mode in ids ips; do
     runuser -u ngfw-inspect -- suricata -T -c "$etc/inspection/$mode.yaml" -l "$state/inspection/$mode"
   done
+}
+
+# The classifier only adds alerts, so a failure here is a warning, not a failed install.
+install_flow_ml() {
+  local model=ml/models/flow-behaviour-v1.joblib
+  [[ -f "$model" ]] || { echo 'flow ML model is missing' >&2; return 1; }
+  rm -rf -- "$flow_ml"
+  install -d -m 0755 "$flow_ml" "$flow_ml/flow" "$flow_ml/models" || return 1
+  install -m 0644 ml/flow/{worker,score_eve,features}.py ml/flow/requirements-worker.txt "$flow_ml/flow/" || return 1
+  install -m 0644 "$model" "$flow_ml/models/" || return 1
+  python3 -m venv "$flow_ml/venv" || return 1
+  "$flow_ml/venv/bin/pip" install --no-cache-dir --disable-pip-version-check --only-binary=:all: \
+    -r "$flow_ml/flow/requirements-worker.txt" || return 1
+  install -d -m 0750 -o ngfw-inspect -g ngfw-inspect "$state/inspection/ml" || return 1
+  install -m 0644 deploy/ngfw-flow-ml.service /etc/systemd/system/ || return 1
 }
 
 build_bundle() {
@@ -557,6 +583,10 @@ start_services() {
   for service in "${services[@]}"; do
     systemctl is-active --quiet "$service" || die "$service is inactive. Inspect journalctl -u $service."
   done
+  if [[ -f "/etc/systemd/system/$flow_ml_unit" ]]; then
+    systemctl start "$flow_ml_unit" \
+      || echo "Warning: $flow_ml_unit did not start; the firewall runs without ML alerts." >&2
+  fi
   printf '\nENEL Firewall  %s\n' "$ui_url"
 }
 
@@ -575,7 +605,7 @@ install_appliance() (
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y --no-install-recommends acl ca-certificates build-essential golang-go \
-    curl conntrack ethtool iproute2 jq kmod nftables openssl nodejs npm python3 \
+    curl conntrack ethtool iproute2 jq kmod nftables openssl nodejs npm python3 python3-venv \
     rsync suricata pkg-config binutils libssl-dev libcap-dev libnetfilter-conntrack-dev \
     libpcre2-dev libxml2-dev libyajl-dev libcurl4-openssl-dev liblmdb-dev libmaxminddb-dev \
     libexpat1-dev zlib1g-dev
@@ -644,6 +674,10 @@ NGFW_WEB_AUDIT=1
 EOF
   )
   install_units
+  if ! install_flow_ml; then
+    rm -f -- "/etc/systemd/system/$flow_ml_unit"
+    echo 'Warning: flow ML worker was not installed; the firewall runs without ML alerts.' >&2
+  fi
   install -m 0644 deploy/ngfw-conntrack-modules.conf /etc/modules-load.d/ngfw-conntrack.conf
   modprobe nf_conntrack
   for sysctl_file in deploy/9[012]-ngfw-*.conf; do
@@ -657,6 +691,7 @@ EOF
   systemctl daemon-reload
   start_services
   systemctl enable "${services[@]}"
+  if [[ -f "/etc/systemd/system/$flow_ml_unit" ]]; then systemctl enable "$flow_ml_unit"; fi
   install_complete=yes
 )
 

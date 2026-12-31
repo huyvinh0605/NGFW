@@ -275,6 +275,10 @@ func (r *InspectionRuntime) handleObservation(ctx context.Context, obs inspectio
 		return
 	}
 	r.processed.Add(1)
+	if obs.ML != nil {
+		r.handleFlowML(obs)
+		return
+	}
 	// Preserve every physical alert before attempting correlation. A replayed
 	// source position may still complete a formerly pending correlation, but it
 	// must not increment the session threat count or publish a second alert.

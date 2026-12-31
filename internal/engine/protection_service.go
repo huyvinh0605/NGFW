@@ -19,6 +19,20 @@ func (s *RuntimeServiceAdapter) protectionEpoch() (string, error) {
 	return "protection-" + s.Runtime.Events.StreamID(), nil
 }
 
+// flowMLState describes the alert-only flow classifier. Without an IDS/IPS policy
+// the sensors see no traffic, so an enabled classifier has nothing to score.
+// Worker liveness is reported by inspection health (source "ml").
+func flowMLState(c domain.Config) string {
+	switch {
+	case !domain.FlowMLEnabled(c):
+		return "OFF"
+	case !domain.UsesM3(c):
+		return "INSPECTION_REQUIRED"
+	default:
+		return "ALERT_ONLY"
+	}
+}
+
 func (s *RuntimeServiceAdapter) ProtectionCapabilities(ctx context.Context) (domain.ProtectionCapabilities, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.ProtectionCapabilities{}, err
@@ -43,9 +57,9 @@ func (s *RuntimeServiceAdapter) ProtectionCapabilities(ctx context.Context) (dom
 			scopes = append(scopes, "IPV4_TCP_UDP_ORIGINAL_NEW_UNCONFIRMED_NGFW_DESTINATION")
 			reason = "Registered stock connlimit: explicit TCP/UDP ORIGINAL NGFW/DESTINATION only; no old-flow import; native GC; ENFORCE requires KERNEL_NATIVE; OBSERVE has no quota prediction. Unique connection rate remains unsupported."
 		}
-		return domain.ProtectionCapabilities{SchemaVersion: 1, RuntimeEpoch: epoch, Modes: []string{"OFF", "OBSERVE", "ENFORCE"}, AdmissionMetrics: metrics, Scopes: scopes, MLState: "DEFERRED", AdmissionState: "SUPPORTED", Reason: reason}, nil
+		return domain.ProtectionCapabilities{SchemaVersion: 1, RuntimeEpoch: epoch, Modes: []string{"OFF", "OBSERVE", "ENFORCE"}, AdmissionMetrics: metrics, Scopes: scopes, MLState: "ALERT_ONLY", AdmissionState: "SUPPORTED", Reason: reason}, nil
 	}
-	return domain.ProtectionCapabilities{SchemaVersion: 1, RuntimeEpoch: epoch, Modes: []string{"OFF"}, AdmissionMetrics: []string{}, Scopes: []string{}, MLState: "DEFERRED", AdmissionState: "UNSUPPORTED", Reason: "admission requires a verified platform backend"}, nil
+	return domain.ProtectionCapabilities{SchemaVersion: 1, RuntimeEpoch: epoch, Modes: []string{"OFF"}, AdmissionMetrics: []string{}, Scopes: []string{}, MLState: "ALERT_ONLY", AdmissionState: "UNSUPPORTED", Reason: "admission requires a verified platform backend"}, nil
 }
 
 func (s *RuntimeServiceAdapter) ProtectionHealth(ctx context.Context) (domain.ProtectionHealth, error) {
@@ -65,7 +79,7 @@ func (s *RuntimeServiceAdapter) ProtectionHealth(ctx context.Context) (domain.Pr
 	if err != nil {
 		return domain.ProtectionHealth{}, err
 	}
-	h := domain.ProtectionHealth{SchemaVersion: 1, RuntimeEpoch: epoch, Generation: version.Version, ObservedAt: time.Now().UTC(), State: "OFF", MLState: "DEFERRED", Configured: domain.UsesProtection(c)}
+	h := domain.ProtectionHealth{SchemaVersion: 1, RuntimeEpoch: epoch, Generation: version.Version, ObservedAt: time.Now().UTC(), State: "OFF", MLState: flowMLState(c), Configured: domain.UsesProtection(c)}
 	if h.Configured {
 		h.State = "RECOVERY_REQUIRED"
 		h.Reason = "running configuration requires an unavailable protection backend"

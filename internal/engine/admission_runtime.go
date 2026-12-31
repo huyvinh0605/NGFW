@@ -150,7 +150,10 @@ func (r *AdmissionRuntime) identity() admissionIdentity {
 		r.mu.RLock()
 		h := r.health
 		r.mu.RUnlock()
-		h.SchemaVersion, h.RuntimeEpoch, h.MLState = 1, r.epoch, "DEFERRED"
+		h.SchemaVersion, h.RuntimeEpoch = 1, r.epoch
+		if h.MLState == "" {
+			h.MLState = "UNKNOWN"
+		}
 		h.ObservedAt, h.State, h.Reason = r.deps.now().UTC(), "PREPARING", "configuration publication is in progress; generation is the last sampled value"
 		return admissionIdentity{health: h}
 	}
@@ -158,7 +161,7 @@ func (r *AdmissionRuntime) identity() admissionIdentity {
 	digest := configDigest(c)
 	i := admissionIdentity{key: fmt.Sprintf("%d:%s", generation, digest), health: domain.ProtectionHealth{
 		SchemaVersion: 1, RuntimeEpoch: r.epoch, Generation: generation,
-		ObservedAt: r.deps.now().UTC(), MLState: "DEFERRED", Configured: domain.UsesProtection(c), State: "OFF",
+		ObservedAt: r.deps.now().UTC(), MLState: flowMLState(c), Configured: domain.UsesProtection(c), State: "OFF",
 	}}
 	if activation == "PREPARING" || activation == "RECOVERY_REQUIRED" {
 		i.health.State, i.health.Reason = activation, "dataplane activation is not finalized"

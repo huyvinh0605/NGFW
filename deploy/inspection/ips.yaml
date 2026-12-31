@@ -5,11 +5,17 @@ vars:
     # The installer renders this from the selected appliance config. "any" is
     # retained in the source template solely for isolated offline replay.
     HOME_NET: "any"
+    # The installer renders this to "!$HOME_NET" whenever HOME_NET is rendered to
+    # concrete networks, so its rules in local-rate.rules only match traffic from
+    # outside. It must stay "any" while HOME_NET is "any" ("!any" is invalid).
     EXTERNAL_NET: "any"
+    # Required by local-rate.rules (sid 9000001).
+    HTTP_SERVERS: "$HOME_NET"
 default-rule-path: /etc/ngfw/inspection/rules
 rule-files:
   - app-discovery.rules
   - ips-demo.rules
+  - local-rate.rules
 nfq:
   mode: accept
   fail-open: yes

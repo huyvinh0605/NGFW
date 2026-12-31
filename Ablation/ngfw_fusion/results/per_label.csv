@@ -1,0 +1,257 @@
+label,flows,recall,split,arm
+FTP-Patator,3962,0.9548207975769814,lodo:2017-tuesday,suricata
+SSH-Patator,2953,0.7985099898408399,lodo:2017-tuesday,suricata
+FTP-Patator,3962,0.0010095911155981827,lodo:2017-tuesday,behaviour
+SSH-Patator,2953,0.0013545546901456147,lodo:2017-tuesday,behaviour
+FTP-Patator,3962,0.9964664310954063,lodo:2017-tuesday,suri_only
+SSH-Patator,2953,0.979004402302743,lodo:2017-tuesday,suri_only
+FTP-Patator,3962,0.7125189298334175,lodo:2017-tuesday,fusion
+SSH-Patator,2953,0.6945479173721639,lodo:2017-tuesday,fusion
+FTP-Patator,3962,0.27713276123170116,lodo:2017-tuesday,fusion_drop
+SSH-Patator,2953,0.5716220792414494,lodo:2017-tuesday,fusion_drop
+FTP-Patator,3962,0.9548207975769814,lodo:2017-tuesday,suricata_or_behaviour
+SSH-Patator,2953,0.7985099898408399,lodo:2017-tuesday,suricata_or_behaviour
+FTP-Patator,3962,0.9752650176678446,lodo:2017-tuesday,suricata_or_fusion
+SSH-Patator,2953,0.8625126989502201,lodo:2017-tuesday,suricata_or_fusion
+FTP-Patator,3962,0.9570923775870772,lodo:2017-tuesday,suricata_or_fusion_drop
+SSH-Patator,2953,0.8997629529292245,lodo:2017-tuesday,suricata_or_fusion_drop
+DoS GoldenEye,7533,0.806186114429842,lodo:2017-wednesday,suricata
+DoS Hulk,160939,0.9760468251946389,lodo:2017-wednesday,suricata
+DoS Slowhttptest,1164,0.743127147766323,lodo:2017-wednesday,suricata
+DoS Slowloris,2023,0.2540781018289669,lodo:2017-wednesday,suricata
+Heartbleed,1,0.0,lodo:2017-wednesday,suricata
+DoS GoldenEye,7533,0.649542015133413,lodo:2017-wednesday,behaviour
+DoS Hulk,160939,0.9717781271164851,lodo:2017-wednesday,behaviour
+DoS Slowhttptest,1164,0.6039518900343642,lodo:2017-wednesday,behaviour
+DoS Slowloris,2023,0.07859614434008898,lodo:2017-wednesday,behaviour
+Heartbleed,1,0.0,lodo:2017-wednesday,behaviour
+DoS GoldenEye,7533,0.19607062259392008,lodo:2017-wednesday,suri_only
+DoS Hulk,160939,0.6097900446753117,lodo:2017-wednesday,suri_only
+DoS Slowhttptest,1164,0.7242268041237113,lodo:2017-wednesday,suri_only
+DoS Slowloris,2023,0.07958477508650519,lodo:2017-wednesday,suri_only
+Heartbleed,1,0.0,lodo:2017-wednesday,suri_only
+DoS GoldenEye,7533,0.9934952874020975,lodo:2017-wednesday,fusion
+DoS Hulk,160939,0.9792033006294311,lodo:2017-wednesday,fusion
+DoS Slowhttptest,1164,0.9716494845360825,lodo:2017-wednesday,fusion
+DoS Slowloris,2023,0.907563025210084,lodo:2017-wednesday,fusion
+Heartbleed,1,0.0,lodo:2017-wednesday,fusion
+DoS GoldenEye,7533,0.643568299482278,lodo:2017-wednesday,fusion_drop
+DoS Hulk,160939,0.9717781271164851,lodo:2017-wednesday,fusion_drop
+DoS Slowhttptest,1164,0.20876288659793815,lodo:2017-wednesday,fusion_drop
+DoS Slowloris,2023,0.03262481463173505,lodo:2017-wednesday,fusion_drop
+Heartbleed,1,0.0,lodo:2017-wednesday,fusion_drop
+DoS GoldenEye,7533,0.8999070755343157,lodo:2017-wednesday,suricata_or_behaviour
+DoS Hulk,160939,0.9881632171195298,lodo:2017-wednesday,suricata_or_behaviour
+DoS Slowhttptest,1164,0.9037800687285223,lodo:2017-wednesday,suricata_or_behaviour
+DoS Slowloris,2023,0.33217993079584773,lodo:2017-wednesday,suricata_or_behaviour
+Heartbleed,1,0.0,lodo:2017-wednesday,suricata_or_behaviour
+DoS GoldenEye,7533,0.9946900305323244,lodo:2017-wednesday,suricata_or_fusion
+DoS Hulk,160939,0.9900148503470259,lodo:2017-wednesday,suricata_or_fusion
+DoS Slowhttptest,1164,0.9991408934707904,lodo:2017-wednesday,suricata_or_fusion
+DoS Slowloris,2023,0.9080573405832921,lodo:2017-wednesday,suricata_or_fusion
+Heartbleed,1,0.0,lodo:2017-wednesday,suricata_or_fusion
+DoS GoldenEye,7533,0.8939333598831807,lodo:2017-wednesday,suricata_or_fusion_drop
+DoS Hulk,160939,0.9881632171195298,lodo:2017-wednesday,suricata_or_fusion_drop
+DoS Slowhttptest,1164,0.8152920962199313,lodo:2017-wednesday,suricata_or_fusion_drop
+DoS Slowloris,2023,0.28670291646070195,lodo:2017-wednesday,suricata_or_fusion_drop
+Heartbleed,1,0.0,lodo:2017-wednesday,suricata_or_fusion_drop
+Infiltration,7,0.0,lodo:2017-thursday,suricata
+Infiltration - Portscan,64803,0.011866734564757805,lodo:2017-thursday,suricata
+Web Attack - Brute Force,73,0.0410958904109589,lodo:2017-thursday,suricata
+Web Attack - SQL Injection,13,0.0,lodo:2017-thursday,suricata
+Web Attack - XSS,18,0.0,lodo:2017-thursday,suricata
+Infiltration,7,0.0,lodo:2017-thursday,behaviour
+Infiltration - Portscan,64803,0.06055275218739873,lodo:2017-thursday,behaviour
+Web Attack - Brute Force,73,0.958904109589041,lodo:2017-thursday,behaviour
+Web Attack - SQL Injection,13,0.07692307692307693,lodo:2017-thursday,behaviour
+Web Attack - XSS,18,0.9444444444444444,lodo:2017-thursday,behaviour
+Infiltration,7,0.0,lodo:2017-thursday,suri_only
+Infiltration - Portscan,64803,0.014736972053762943,lodo:2017-thursday,suri_only
+Web Attack - Brute Force,73,0.0,lodo:2017-thursday,suri_only
+Web Attack - SQL Injection,13,0.0,lodo:2017-thursday,suri_only
+Web Attack - XSS,18,0.0,lodo:2017-thursday,suri_only
+Infiltration,7,0.0,lodo:2017-thursday,fusion
+Infiltration - Portscan,64803,0.014736972053762943,lodo:2017-thursday,fusion
+Web Attack - Brute Force,73,0.0684931506849315,lodo:2017-thursday,fusion
+Web Attack - SQL Injection,13,0.0,lodo:2017-thursday,fusion
+Web Attack - XSS,18,0.05555555555555555,lodo:2017-thursday,fusion
+Infiltration,7,0.0,lodo:2017-thursday,fusion_drop
+Infiltration - Portscan,64803,0.06030585003780689,lodo:2017-thursday,fusion_drop
+Web Attack - Brute Force,73,0.958904109589041,lodo:2017-thursday,fusion_drop
+Web Attack - SQL Injection,13,0.0,lodo:2017-thursday,fusion_drop
+Web Attack - XSS,18,0.9444444444444444,lodo:2017-thursday,fusion_drop
+Infiltration,7,0.0,lodo:2017-thursday,suricata_or_behaviour
+Infiltration - Portscan,64803,0.06055275218739873,lodo:2017-thursday,suricata_or_behaviour
+Web Attack - Brute Force,73,0.958904109589041,lodo:2017-thursday,suricata_or_behaviour
+Web Attack - SQL Injection,13,0.07692307692307693,lodo:2017-thursday,suricata_or_behaviour
+Web Attack - XSS,18,0.9444444444444444,lodo:2017-thursday,suricata_or_behaviour
+Infiltration,7,0.0,lodo:2017-thursday,suricata_or_fusion
+Infiltration - Portscan,64803,0.014736972053762943,lodo:2017-thursday,suricata_or_fusion
+Web Attack - Brute Force,73,0.0821917808219178,lodo:2017-thursday,suricata_or_fusion
+Web Attack - SQL Injection,13,0.0,lodo:2017-thursday,suricata_or_fusion
+Web Attack - XSS,18,0.05555555555555555,lodo:2017-thursday,suricata_or_fusion
+Infiltration,7,0.0,lodo:2017-thursday,suricata_or_fusion_drop
+Infiltration - Portscan,64803,0.06030585003780689,lodo:2017-thursday,suricata_or_fusion_drop
+Web Attack - Brute Force,73,0.958904109589041,lodo:2017-thursday,suricata_or_fusion_drop
+Web Attack - SQL Injection,13,0.0,lodo:2017-thursday,suricata_or_fusion_drop
+Web Attack - XSS,18,0.9444444444444444,lodo:2017-thursday,suricata_or_fusion_drop
+Botnet,736,0.0,lodo:2017-friday,suricata
+DDoS,95743,0.9742017693199503,lodo:2017-friday,suricata
+Portscan,159075,0.9803551783749803,lodo:2017-friday,suricata
+Botnet,736,0.0,lodo:2017-friday,behaviour
+DDoS,95743,0.9983706380623126,lodo:2017-friday,behaviour
+Portscan,159075,0.9850950809366651,lodo:2017-friday,behaviour
+Botnet,736,0.0,lodo:2017-friday,suri_only
+DDoS,95743,1.0,lodo:2017-friday,suri_only
+Portscan,159075,0.9997108282256797,lodo:2017-friday,suri_only
+Botnet,736,0.0,lodo:2017-friday,fusion
+DDoS,95743,0.9984959735959809,lodo:2017-friday,fusion
+Portscan,159075,0.9851516580229451,lodo:2017-friday,fusion
+Botnet,736,0.0,lodo:2017-friday,fusion_drop
+DDoS,95743,0.9951536926981607,lodo:2017-friday,fusion_drop
+Portscan,159075,0.9788527424170989,lodo:2017-friday,fusion_drop
+Botnet,736,0.0,lodo:2017-friday,suricata_or_behaviour
+DDoS,95743,0.9995822148877724,lodo:2017-friday,suricata_or_behaviour
+Portscan,159075,0.9972088637435172,lodo:2017-friday,suricata_or_behaviour
+Botnet,736,0.0,lodo:2017-friday,suricata_or_fusion
+DDoS,95743,0.9995926595155782,lodo:2017-friday,suricata_or_fusion
+Portscan,159075,0.9972402954581172,lodo:2017-friday,suricata_or_fusion
+Botnet,736,0.0,lodo:2017-friday,suricata_or_fusion_drop
+DDoS,95743,0.9987362000355118,lodo:2017-friday,suricata_or_fusion_drop
+Portscan,159075,0.9970831368851171,lodo:2017-friday,suricata_or_fusion_drop
+DoS Hulk,1803160,0.9998153242086115,2017->2018,suricata
+SSH-BruteForce,94197,0.9947662876737051,2017->2018,suricata
+DoS Hulk,1803160,0.6143337252379156,2017->2018,behaviour
+SSH-BruteForce,94197,0.8989458263002006,2017->2018,behaviour
+DoS Hulk,1803160,0.9966131679939662,2017->2018,suri_only
+SSH-BruteForce,94197,1.0,2017->2018,suri_only
+DoS Hulk,1803160,1.0,2017->2018,fusion
+SSH-BruteForce,94197,1.0,2017->2018,fusion
+DoS Hulk,1803160,1.0,2017->2018,fusion_drop
+SSH-BruteForce,94197,1.0,2017->2018,fusion_drop
+DoS Hulk,1803160,0.9999218039441868,2017->2018,suricata_or_behaviour
+SSH-BruteForce,94197,0.999596590124951,2017->2018,suricata_or_behaviour
+DoS Hulk,1803160,1.0,2017->2018,suricata_or_fusion
+SSH-BruteForce,94197,1.0,2017->2018,suricata_or_fusion
+DoS Hulk,1803160,1.0,2017->2018,suricata_or_fusion_drop
+SSH-BruteForce,94197,1.0,2017->2018,suricata_or_fusion_drop
+Botnet,736,0.0,2018->2017,suricata
+DDoS,95743,0.9742017693199503,2018->2017,suricata
+DoS GoldenEye,7533,0.806186114429842,2018->2017,suricata
+DoS Hulk,160939,0.9760468251946389,2018->2017,suricata
+DoS Slowhttptest,1164,0.743127147766323,2018->2017,suricata
+DoS Slowloris,2023,0.2540781018289669,2018->2017,suricata
+FTP-Patator,3962,0.9548207975769814,2018->2017,suricata
+Heartbleed,1,0.0,2018->2017,suricata
+Infiltration,7,0.0,2018->2017,suricata
+Infiltration - Portscan,64803,0.011866734564757805,2018->2017,suricata
+Portscan,159075,0.9803551783749803,2018->2017,suricata
+SSH-Patator,2953,0.7985099898408399,2018->2017,suricata
+Web Attack - Brute Force,73,0.0410958904109589,2018->2017,suricata
+Web Attack - SQL Injection,13,0.0,2018->2017,suricata
+Web Attack - XSS,18,0.0,2018->2017,suricata
+Botnet,736,0.02309782608695652,2018->2017,behaviour
+DDoS,95743,0.9926574266526013,2018->2017,behaviour
+DoS GoldenEye,7533,0.8465418823841763,2018->2017,behaviour
+DoS Hulk,160939,0.985323631935081,2018->2017,behaviour
+DoS Slowhttptest,1164,0.8445017182130584,2018->2017,behaviour
+DoS Slowloris,2023,0.052891744933267426,2018->2017,behaviour
+FTP-Patator,3962,0.0,2018->2017,behaviour
+Heartbleed,1,0.0,2018->2017,behaviour
+Infiltration,7,0.0,2018->2017,behaviour
+Infiltration - Portscan,64803,0.9806181812570406,2018->2017,behaviour
+Portscan,159075,0.9974288857457174,2018->2017,behaviour
+SSH-Patator,2953,0.0,2018->2017,behaviour
+Web Attack - Brute Force,73,0.0,2018->2017,behaviour
+Web Attack - SQL Injection,13,0.0,2018->2017,behaviour
+Web Attack - XSS,18,0.0,2018->2017,behaviour
+Botnet,736,0.0,2018->2017,suri_only
+DDoS,95743,0.9926574266526013,2018->2017,suri_only
+DoS GoldenEye,7533,0.7641046063985132,2018->2017,suri_only
+DoS Hulk,160939,0.9842176228260396,2018->2017,suri_only
+DoS Slowhttptest,1164,0.8445017182130584,2018->2017,suri_only
+DoS Slowloris,2023,0.0,2018->2017,suri_only
+FTP-Patator,3962,0.0,2018->2017,suri_only
+Heartbleed,1,0.0,2018->2017,suri_only
+Infiltration,7,0.0,2018->2017,suri_only
+Infiltration - Portscan,64803,0.014736972053762943,2018->2017,suri_only
+Portscan,159075,0.9974288857457174,2018->2017,suri_only
+SSH-Patator,2953,0.0,2018->2017,suri_only
+Web Attack - Brute Force,73,0.0,2018->2017,suri_only
+Web Attack - SQL Injection,13,0.0,2018->2017,suri_only
+Web Attack - XSS,18,0.0,2018->2017,suri_only
+Botnet,736,0.02309782608695652,2018->2017,fusion
+DDoS,95743,0.9926574266526013,2018->2017,fusion
+DoS GoldenEye,7533,0.8465418823841763,2018->2017,fusion
+DoS Hulk,160939,0.985323631935081,2018->2017,fusion
+DoS Slowhttptest,1164,0.8445017182130584,2018->2017,fusion
+DoS Slowloris,2023,0.052891744933267426,2018->2017,fusion
+FTP-Patator,3962,0.0,2018->2017,fusion
+Heartbleed,1,0.0,2018->2017,fusion
+Infiltration,7,0.0,2018->2017,fusion
+Infiltration - Portscan,64803,0.9806181812570406,2018->2017,fusion
+Portscan,159075,0.9974288857457174,2018->2017,fusion
+SSH-Patator,2953,0.0,2018->2017,fusion
+Web Attack - Brute Force,73,0.0,2018->2017,fusion
+Web Attack - SQL Injection,13,0.0,2018->2017,fusion
+Web Attack - XSS,18,0.0,2018->2017,fusion
+Botnet,736,0.02309782608695652,2018->2017,fusion_drop
+DDoS,95743,0.9926574266526013,2018->2017,fusion_drop
+DoS GoldenEye,7533,0.8465418823841763,2018->2017,fusion_drop
+DoS Hulk,160939,0.985323631935081,2018->2017,fusion_drop
+DoS Slowhttptest,1164,0.8445017182130584,2018->2017,fusion_drop
+DoS Slowloris,2023,0.052891744933267426,2018->2017,fusion_drop
+FTP-Patator,3962,0.0,2018->2017,fusion_drop
+Heartbleed,1,0.0,2018->2017,fusion_drop
+Infiltration,7,0.0,2018->2017,fusion_drop
+Infiltration - Portscan,64803,0.9806181812570406,2018->2017,fusion_drop
+Portscan,159075,0.9974288857457174,2018->2017,fusion_drop
+SSH-Patator,2953,0.0,2018->2017,fusion_drop
+Web Attack - Brute Force,73,0.0,2018->2017,fusion_drop
+Web Attack - SQL Injection,13,0.0,2018->2017,fusion_drop
+Web Attack - XSS,18,0.0,2018->2017,fusion_drop
+Botnet,736,0.02309782608695652,2018->2017,suricata_or_behaviour
+DDoS,95743,0.9932318811819141,2018->2017,suricata_or_behaviour
+DoS GoldenEye,7533,0.9222089472985531,2018->2017,suricata_or_behaviour
+DoS Hulk,160939,0.9880016652271979,2018->2017,suricata_or_behaviour
+DoS Slowhttptest,1164,0.8737113402061856,2018->2017,suricata_or_behaviour
+DoS Slowloris,2023,0.2797825012357884,2018->2017,suricata_or_behaviour
+FTP-Patator,3962,0.9548207975769814,2018->2017,suricata_or_behaviour
+Heartbleed,1,0.0,2018->2017,suricata_or_behaviour
+Infiltration,7,0.0,2018->2017,suricata_or_behaviour
+Infiltration - Portscan,64803,0.9806181812570406,2018->2017,suricata_or_behaviour
+Portscan,159075,0.9976614804337577,2018->2017,suricata_or_behaviour
+SSH-Patator,2953,0.7985099898408399,2018->2017,suricata_or_behaviour
+Web Attack - Brute Force,73,0.0410958904109589,2018->2017,suricata_or_behaviour
+Web Attack - SQL Injection,13,0.0,2018->2017,suricata_or_behaviour
+Web Attack - XSS,18,0.0,2018->2017,suricata_or_behaviour
+Botnet,736,0.02309782608695652,2018->2017,suricata_or_fusion
+DDoS,95743,0.9932318811819141,2018->2017,suricata_or_fusion
+DoS GoldenEye,7533,0.9222089472985531,2018->2017,suricata_or_fusion
+DoS Hulk,160939,0.9880016652271979,2018->2017,suricata_or_fusion
+DoS Slowhttptest,1164,0.8737113402061856,2018->2017,suricata_or_fusion
+DoS Slowloris,2023,0.2797825012357884,2018->2017,suricata_or_fusion
+FTP-Patator,3962,0.9548207975769814,2018->2017,suricata_or_fusion
+Heartbleed,1,0.0,2018->2017,suricata_or_fusion
+Infiltration,7,0.0,2018->2017,suricata_or_fusion
+Infiltration - Portscan,64803,0.9806181812570406,2018->2017,suricata_or_fusion
+Portscan,159075,0.9976614804337577,2018->2017,suricata_or_fusion
+SSH-Patator,2953,0.7985099898408399,2018->2017,suricata_or_fusion
+Web Attack - Brute Force,73,0.0410958904109589,2018->2017,suricata_or_fusion
+Web Attack - SQL Injection,13,0.0,2018->2017,suricata_or_fusion
+Web Attack - XSS,18,0.0,2018->2017,suricata_or_fusion
+Botnet,736,0.02309782608695652,2018->2017,suricata_or_fusion_drop
+DDoS,95743,0.9932318811819141,2018->2017,suricata_or_fusion_drop
+DoS GoldenEye,7533,0.9222089472985531,2018->2017,suricata_or_fusion_drop
+DoS Hulk,160939,0.9880016652271979,2018->2017,suricata_or_fusion_drop
+DoS Slowhttptest,1164,0.8737113402061856,2018->2017,suricata_or_fusion_drop
+DoS Slowloris,2023,0.2797825012357884,2018->2017,suricata_or_fusion_drop
+FTP-Patator,3962,0.9548207975769814,2018->2017,suricata_or_fusion_drop
+Heartbleed,1,0.0,2018->2017,suricata_or_fusion_drop
+Infiltration,7,0.0,2018->2017,suricata_or_fusion_drop
+Infiltration - Portscan,64803,0.9806181812570406,2018->2017,suricata_or_fusion_drop
+Portscan,159075,0.9976614804337577,2018->2017,suricata_or_fusion_drop
+SSH-Patator,2953,0.7985099898408399,2018->2017,suricata_or_fusion_drop
+Web Attack - Brute Force,73,0.0410958904109589,2018->2017,suricata_or_fusion_drop
+Web Attack - SQL Injection,13,0.0,2018->2017,suricata_or_fusion_drop
+Web Attack - XSS,18,0.0,2018->2017,suricata_or_fusion_drop

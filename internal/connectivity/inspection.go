@@ -35,7 +35,7 @@ func CompileForCapabilities(c domain.Config, generation uint64, caps Capabilitie
 	// No live admission backend has been verified for this platform yet. Never
 	// publish an enabled extension while compiling only the legacy dataplane.
 	if domain.UsesProtection(c) {
-		return Program{}, fmt.Errorf("PROTECTION_UNSUPPORTED: admission backend is not installed; flow ML is deferred")
+		return Program{}, fmt.Errorf("PROTECTION_UNSUPPORTED: admission backend is not installed")
 	}
 	if domain.UsesNetworkServices(c) && !caps.NetworkServices {
 		return Program{}, fmt.Errorf("M5_CAPABILITY_UNSUPPORTED: network services activation is not installed")
